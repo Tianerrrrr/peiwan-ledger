@@ -1,0 +1,730 @@
+// 记账小程序的主体：计算价格、显示页面、处理点击。
+
+// ============ 小工具 ============
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const money = (n) => '¥' + round2(n).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const num = (v) => (v === '' || v === null || v === undefined || isNaN(Number(v)) ? null : Number(v));
+
+let state = null;   // 所有数据
+let user = null;    // 当前身份 { role: 'admin' | 'companion' | 'boss', id }
+const ui = {
+  tab: null,
+  range: 'month', from: '', to: '',
+  fCompanion: '', fBoss: '', fStatus: '',
+  openCompanion: null,
+  draft: null,
+};
+
+const tierName = (id) => (state.tiers.find((t) => t.id === id) || {}).name || '（等级已删）';
+const companion = (id) => state.companions.find((c) => c.id === id);
+const boss = (id) => state.bosses.find((b) => b.id === id);
+const service = (id) => state.services.find((s) => s.id === id);
+const bossName = (id) => (id ? (boss(id) || {}).name || '（已删）' : '未登记老板');
+const compName = (id) => (companion(id) || {}).name || '（已删）';
+
+function save() { Store.save(state); }
+
+// ============ 价格计算 ============
+// 某个陪玩做某个项目的单价：先看这个陪玩有没有专属价，没有就按他的等级查价目表。
+function unitPriceFor(comp, svc) {
+  if (!svc) return null;
+  if (comp && comp.overrides && num(comp.overrides[svc.id]) !== null) return num(comp.overrides[svc.id]);
+  if (svc.mode === 'flat') return num(svc.price);
+  if (!comp) return null;
+  return num((svc.prices || {})[comp.tierId]);
+}
+
+function commissionOf(comp) {
+  if (comp && num(comp.commission) !== null) return num(comp.commission);
+  return num(state.settings.defaultCommission) || 0;
+}
+
+// 把草稿算成一张完整的单（价格在下单时「拍快照」存下来，以后改价目表不会影响旧账）
+function computeOrder(d) {
+  const comp = companion(d.companionId);
+  const items = d.items.map((it) => {
+    const svc = service(it.serviceId);
+    const price = unitPriceFor(comp, svc);
+    const qty = num(it.qty) || 0;
+    return {
+      serviceId: it.serviceId,
+      name: svc ? svc.name : '?',
+      unit: svc ? svc.unit : '',
+      qty,
+      unitPrice: price,
+      subtotal: price === null ? 0 : round2(price * qty),
+    };
+  });
+  const adjust = num(d.adjust) || 0;
+  const total = round2(items.reduce((s, i) => s + i.subtotal, 0) + adjust);
+  const rate = commissionOf(comp);
+  const clubIncome = round2(total * rate / 100);
+  return { items, adjust, total, commissionRate: rate, clubIncome, companionIncome: round2(total - clubIncome) };
+}
+
+// ============ 日期范围 ============
+function weekStart() {
+  const d = new Date();
+  const back = (d.getDay() + 6) % 7; // 周一为一周开始
+  return today(-back);
+}
+function rangeDates() {
+  switch (ui.range) {
+    case 'today': return [today(), today()];
+    case 'week': return [weekStart(), today()];
+    case 'month': return [today().slice(0, 8) + '01', today()];
+    case 'all': return ['', ''];
+    default: return [ui.from, ui.to];
+  }
+}
+function inRange(date) {
+  const [f, t] = rangeDates();
+  return (!f || date >= f) && (!t || date <= t);
+}
+
+// ============ 启动 ============
+function init() {
+  state = Store.load();
+  if (!state) {
+    state = makeDefaultState();
+    seedOrders();
+    save();
+  }
+  user = Store.loadUser();
+  if (user && !validUser(user)) user = null;
+  render();
+}
+
+function seedOrders() {
+  const seeds = state._seedOrders || [];
+  delete state._seedOrders;
+  seeds.forEach((s) => {
+    const d = { companionId: s.companionId, bossId: s.bossId, date: s.date, adjust: 0, note: '',
+      items: s.items.map(([serviceId, qty]) => ({ serviceId, qty })) };
+    state.orders.push({ id: uid('o'), date: s.date, companionId: s.companionId, bossId: s.bossId,
+      note: '', status: s.pending ? 'pending' : 'confirmed', createdBy: s.pending ? 'companion' : 'admin',
+      createdAt: Date.now(), ...computeOrder(d) });
+  });
+}
+
+function validUser(u) {
+  if (u.role === 'admin') return true;
+  if (u.role === 'companion') return !!companion(u.id);
+  if (u.role === 'boss') return !!boss(u.id);
+  return false;
+}
+
+function tabsFor(role) {
+  if (role === 'admin') return [['entry', '录单'], ['orders', '账单'], ['summary', '汇总'], ['companions', '陪玩'], ['bosses', '老板'], ['prices', '价目表'], ['settings', '设置']];
+  if (role === 'companion') return [['mine', '我的单'], ['entry', '录单']];
+  return [['boss', '我的账']];
+}
+
+// ============ 总渲染 ============
+function render() {
+  const app = $('#app');
+  if (!user) { app.innerHTML = viewLogin(); return; }
+  const tabs = tabsFor(user.role);
+  if (!tabs.find((t) => t[0] === ui.tab)) ui.tab = tabs[0][0];
+  if (ui.tab === 'entry' && !ui.draft) ui.draft = newDraft();
+
+  const who = user.role === 'admin' ? '管理层' : user.role === 'companion' ? '陪玩 · ' + compName(user.id) : '老板 · ' + bossName(user.id);
+  const views = { entry: viewEntry, orders: viewOrders, summary: viewSummary, companions: viewCompanions,
+    bosses: viewBosses, prices: viewPrices, settings: viewSettings, mine: viewMine, boss: viewBoss };
+
+  app.innerHTML = `
+    <header class="top">
+      <div class="brand">${esc(state.settings.clubName)} · 记账</div>
+      <div class="who">${esc(who)} <button class="link" onclick="App.logout()">切换身份</button></div>
+    </header>
+    <nav class="tabs">${tabs.map(([k, n]) => `<button class="${ui.tab === k ? 'on' : ''}" onclick="App.tab('${k}')">${n}</button>`).join('')}</nav>
+    <main>${views[ui.tab]()}</main>
+    <footer class="foot">试用版：数据只保存在这台设备的这个浏览器里</footer>`;
+}
+
+// ============ 登录 / 切换身份 ============
+function viewLogin() {
+  const comps = state.companions.filter((c) => c.active);
+  return `
+    <div class="login">
+      <h1>${esc(state.settings.clubName)}</h1>
+      <p class="muted">记账小程序 · 选择你的身份</p>
+      <div class="card">
+        <h3>管理层</h3>
+        <button class="btn" onclick="App.login('admin')">以管理层身份进入</button>
+      </div>
+      <div class="card">
+        <h3>陪玩</h3>
+        <div class="chips">${comps.map((c) => `<button class="chip" onclick="App.login('companion','${c.id}')">${esc(c.name)}<small>${esc(tierName(c.tierId))}</small></button>`).join('') || '<span class="muted">还没有陪玩，请管理层先添加</span>'}</div>
+      </div>
+      <div class="card">
+        <h3>老板</h3>
+        <div class="chips">${state.bosses.map((b) => `<button class="chip" onclick="App.login('boss','${b.id}')">${esc(b.name)}</button>`).join('') || '<span class="muted">还没有老板，请管理层先添加</span>'}</div>
+      </div>
+      <p class="muted small">试用版不设密码，点名字就能进。正式上线时再加登录密码。</p>
+    </div>`;
+}
+
+// ============ 录单 ============
+function newDraft() {
+  const firstComp = user.role === 'companion' ? user.id : (state.companions.find((c) => c.active) || {}).id || '';
+  return { editingId: null, date: today(), companionId: firstComp, bossId: '', adjust: '', note: '',
+    items: [{ serviceId: '', qty: 1 }] };
+}
+
+function serviceOptions(comp, selected) {
+  return ZONES.map((z) => {
+    const list = state.services.filter((s) => s.zone === z);
+    if (!list.length) return '';
+    return `<optgroup label="${z}">${list.map((s) => {
+      const p = unitPriceFor(comp, s);
+      return `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${esc(s.name)} · ${p === null ? '未定价' : money(p) + '/' + esc(s.unit)}</option>`;
+    }).join('')}</optgroup>`;
+  }).join('');
+}
+
+function viewEntry() {
+  const d = ui.draft;
+  const comp = companion(d.companionId);
+  const o = computeOrder(d);
+  const isAdmin = user.role === 'admin';
+  const compSelect = isAdmin
+    ? `<select onchange="App.draft('companionId', this.value)">
+        <option value="">请选择陪玩</option>
+        ${state.companions.filter((c) => c.active || c.id === d.companionId).map((c) => `<option value="${c.id}" ${c.id === d.companionId ? 'selected' : ''}>${esc(c.name)}（${esc(tierName(c.tierId))}）</option>`).join('')}
+      </select>`
+    : `<div class="static">${esc(compName(d.companionId))}（${esc(tierName(comp && comp.tierId))}）</div>`;
+
+  return `
+    <section class="card">
+      <h2>${d.editingId ? '修改这张单' : '录一笔单'}</h2>
+      ${!isAdmin ? '<p class="hint">你录的单要管理层确认后才算进账。</p>' : ''}
+      <div class="grid2">
+        <label>日期<input type="date" value="${esc(d.date)}" onchange="App.draft('date', this.value, true)"></label>
+        <label>陪玩${compSelect}</label>
+        <label>老板<select onchange="App.draft('bossId', this.value, true)">
+          <option value="">未登记老板</option>
+          ${state.bosses.map((b) => `<option value="${b.id}" ${b.id === d.bossId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
+        </select></label>
+      </div>
+
+      <h3>项目</h3>
+      <div class="items">
+        ${d.items.map((it, i) => {
+          const li = o.items[i];
+          const svc = service(it.serviceId);
+          return `<div class="item-row">
+            <select onchange="App.item(${i}, 'serviceId', this.value)">
+              <option value="">选择项目</option>${serviceOptions(comp, it.serviceId)}
+            </select>
+            <div class="qty"><input type="number" min="0" step="0.5" inputmode="decimal" value="${esc(it.qty)}" oninput="App.itemQty(${i}, this.value)"><span>${svc ? esc(svc.unit) : ''}</span></div>
+            <div class="sub" id="sub${i}">${li.unitPrice === null ? (it.serviceId ? '<span class="warn">没定价</span>' : '') : money(li.subtotal)}</div>
+            <button class="x" title="删掉这一项" onclick="App.removeItem(${i})">×</button>
+          </div>${svc && svc.note ? `<div class="hint item-note">${esc(svc.note)}</div>` : ''}`;
+        }).join('')}
+      </div>
+      <button class="btn ghost" onclick="App.addItem()">+ 再加一项（比如甜蜜单加价）</button>
+
+      <div class="grid2">
+        <label>调整金额（优惠填负数）<input type="number" step="0.01" inputmode="decimal" value="${esc(d.adjust)}" oninput="App.draftQuiet('adjust', this.value)"></label>
+        <label>备注<input type="text" value="${esc(d.note)}" oninput="App.draftQuiet('note', this.value)" placeholder="可不填"></label>
+      </div>
+
+      <div class="totals" id="totals">${totalsHtml(o)}</div>
+
+      <div class="row">
+        <button class="btn" onclick="App.submitOrder()">${d.editingId ? '保存修改' : isAdmin ? '记下这笔单' : '提交给管理层确认'}</button>
+        ${d.editingId ? '<button class="btn ghost" onclick="App.cancelEdit()">取消修改</button>' : ''}
+      </div>
+    </section>`;
+}
+
+function totalsHtml(o) {
+  return `<div><span>合计</span><b>${money(o.total)}</b></div>
+    <div><span>俱乐部抽成（${o.commissionRate}%）</span><b>${money(o.clubIncome)}</b></div>
+    <div><span>陪玩收入</span><b>${money(o.companionIncome)}</b></div>`;
+}
+
+function refreshTotals() {
+  const o = computeOrder(ui.draft);
+  o.items.forEach((li, i) => {
+    const el = $('#sub' + i);
+    if (el && li.unitPrice !== null) el.textContent = money(li.subtotal);
+  });
+  const t = $('#totals');
+  if (t) t.innerHTML = totalsHtml(o);
+}
+
+// ============ 订单列表（共用） ============
+function orderCard(o, opts = {}) {
+  const st = o.status === 'pending' ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>';
+  const items = o.items.map((i) => `${esc(i.name)} ${i.qty}${esc(i.unit)} × ${money(i.unitPrice)}`).join('；');
+  const split = opts.showSplit !== false
+    ? `<div class="split">俱乐部 ${money(o.clubIncome)}（${o.commissionRate}%）· 陪玩 ${money(o.companionIncome)}</div>` : '';
+  let actions = '';
+  if (user.role === 'admin') {
+    actions = `${o.status === 'pending' ? `<button class="btn sm" onclick="App.confirmOrder('${o.id}')">确认</button>` : ''}
+      <button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
+      <button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">删</button>`;
+  } else if (user.role === 'companion' && o.status === 'pending') {
+    actions = `<button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>`;
+  }
+  return `<div class="order">
+    <div class="order-head"><span>${esc(o.date)}</span>${st}<b>${money(o.total)}</b></div>
+    <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
+    <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
+    ${split}
+    ${actions ? `<div class="row">${actions}</div>` : ''}
+  </div>`;
+}
+
+function rangeBar() {
+  const opts = [['today', '今天'], ['week', '本周'], ['month', '本月'], ['all', '全部'], ['custom', '自选']];
+  return `<div class="rangebar">
+    ${opts.map(([k, n]) => `<button class="chip ${ui.range === k ? 'on' : ''}" onclick="App.range('${k}')">${n}</button>`).join('')}
+    ${ui.range === 'custom' ? `<input type="date" value="${esc(ui.from)}" onchange="App.setFrom(this.value)"> 到 <input type="date" value="${esc(ui.to)}" onchange="App.setTo(this.value)">` : ''}
+  </div>`;
+}
+
+const sortOrders = (list) => list.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+
+function sumOrders(list) {
+  return list.reduce((s, o) => ({ n: s.n + 1, total: s.total + o.total, club: s.club + o.clubIncome, comp: s.comp + o.companionIncome }),
+    { n: 0, total: 0, club: 0, comp: 0 });
+}
+
+// ============ 管理层：账单 ============
+function viewOrders() {
+  const list = sortOrders(state.orders.filter((o) => inRange(o.date)
+    && (!ui.fCompanion || o.companionId === ui.fCompanion)
+    && (!ui.fBoss || (ui.fBoss === '_none' ? !o.bossId : o.bossId === ui.fBoss))
+    && (!ui.fStatus || o.status === ui.fStatus)));
+  const pending = state.orders.filter((o) => o.status === 'pending').length;
+  return `
+    <section class="card">
+      <h2>账单</h2>
+      ${pending ? `<p class="notice">有 ${pending} 张陪玩录的单等你确认 <button class="link" onclick="App.filter('fStatus','pending')">只看这些</button></p>` : ''}
+      ${rangeBar()}
+      <div class="grid3">
+        <select onchange="App.filter('fCompanion', this.value)"><option value="">全部陪玩</option>
+          ${state.companions.map((c) => `<option value="${c.id}" ${ui.fCompanion === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+        <select onchange="App.filter('fBoss', this.value)"><option value="">全部老板</option><option value="_none" ${ui.fBoss === '_none' ? 'selected' : ''}>未登记老板</option>
+          ${state.bosses.map((b) => `<option value="${b.id}" ${ui.fBoss === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select>
+        <select onchange="App.filter('fStatus', this.value)"><option value="">全部状态</option>
+          <option value="confirmed" ${ui.fStatus === 'confirmed' ? 'selected' : ''}>已确认</option>
+          <option value="pending" ${ui.fStatus === 'pending' ? 'selected' : ''}>待确认</option></select>
+      </div>
+      <p class="muted">共 ${list.length} 张，合计 ${money(sumOrders(list).total)}</p>
+      ${list.map((o) => orderCard(o)).join('') || '<p class="muted">这段时间没有单</p>'}
+    </section>`;
+}
+
+// ============ 管理层：汇总 ============
+function viewSummary() {
+  const list = state.orders.filter((o) => o.status === 'confirmed' && inRange(o.date));
+  const all = sumOrders(list);
+  const byComp = {};
+  list.forEach((o) => { (byComp[o.companionId] = byComp[o.companionId] || []).push(o); });
+  const byDay = {};
+  list.forEach((o) => { (byDay[o.date] = byDay[o.date] || []).push(o); });
+  const pending = state.orders.filter((o) => o.status === 'pending' && inRange(o.date)).length;
+
+  return `
+    <section class="card">
+      <h2>汇总</h2>
+      ${rangeBar()}
+      <div class="stats">
+        <div><small>单数</small><b>${all.n}</b></div>
+        <div><small>总流水</small><b>${money(all.total)}</b></div>
+        <div><small>俱乐部收入</small><b>${money(all.club)}</b></div>
+        <div><small>陪玩收入</small><b>${money(all.comp)}</b></div>
+      </div>
+      ${pending ? `<p class="hint">另有 ${pending} 张待确认的单没算进来。</p>` : ''}
+      <h3>按陪玩</h3>
+      <div class="scroll"><table>
+        <tr><th>陪玩</th><th>等级</th><th>单数</th><th>流水</th><th>俱乐部</th><th>陪玩收入</th></tr>
+        ${Object.entries(byComp).map(([id, os]) => { const s = sumOrders(os); const c = companion(id);
+          return `<tr><td>${esc(compName(id))}</td><td>${esc(c ? tierName(c.tierId) : '')}</td><td>${s.n}</td><td>${money(s.total)}</td><td>${money(s.club)}</td><td>${money(s.comp)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">没有数据</td></tr>'}
+      </table></div>
+      <h3>按日期</h3>
+      <div class="scroll"><table>
+        <tr><th>日期</th><th>单数</th><th>流水</th><th>俱乐部</th><th>陪玩收入</th></tr>
+        ${Object.keys(byDay).sort().reverse().map((d) => { const s = sumOrders(byDay[d]);
+          return `<tr><td>${d}</td><td>${s.n}</td><td>${money(s.total)}</td><td>${money(s.club)}</td><td>${money(s.comp)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">没有数据</td></tr>'}
+      </table></div>
+    </section>`;
+}
+
+// ============ 管理层：陪玩 ============
+function viewCompanions() {
+  const tierServices = state.services.filter((s) => s.mode === 'tier');
+  return `
+    <section class="card">
+      <h2>添加陪玩</h2>
+      <div class="grid3">
+        <input id="newCompName" placeholder="名字">
+        <select id="newCompTier">${state.tiers.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>
+        <button class="btn" onclick="App.addCompanion()">添加</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>陪玩列表</h2>
+      <p class="hint">抽成留空 = 用默认抽成（${state.settings.defaultCommission}%，在「设置」里改）。改等级/抽成只影响以后的新单。</p>
+      ${state.companions.map((c) => {
+        const n = state.orders.filter((o) => o.companionId === c.id).length;
+        const nOverride = Object.values(c.overrides || {}).filter((v) => num(v) !== null).length;
+        return `<div class="person ${c.active ? '' : 'inactive'}">
+          <div class="grid4">
+            <label>名字<input value="${esc(c.name)}" onchange="App.compSet('${c.id}','name',this.value)"></label>
+            <label>等级<select onchange="App.compSet('${c.id}','tierId',this.value)">${state.tiers.map((t) => `<option value="${t.id}" ${t.id === c.tierId ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>
+            <label>抽成 %<input type="number" min="0" max="100" value="${c.commission ?? ''}" placeholder="${state.settings.defaultCommission}" onchange="App.compSet('${c.id}','commission',this.value)"></label>
+            <label class="check"><input type="checkbox" ${c.active ? 'checked' : ''} onchange="App.compSet('${c.id}','active',this.checked)">在职</label>
+          </div>
+          <div class="row">
+            <button class="btn sm ghost" onclick="App.toggleComp('${c.id}')">${ui.openCompanion === c.id ? '收起专属价' : `专属价${nOverride ? `（已设 ${nOverride} 项）` : ''}`}</button>
+            <span class="muted small">${n} 张单</span>
+            ${n === 0 ? `<button class="btn sm danger" onclick="App.deleteCompanion('${c.id}')">删除</button>` : ''}
+          </div>
+          ${ui.openCompanion === c.id ? `<div class="overrides">
+            <p class="hint">给这个陪玩单独定价（比如头牌）。留空 = 按等级价。</p>
+            ${tierServices.map((s) => `<label>${esc(s.name)}（每${esc(s.unit)}）<input type="number" step="0.01" value="${c.overrides[s.id] ?? ''}" placeholder="等级价 ${num((s.prices || {})[c.tierId]) ?? '未定'}" onchange="App.compOverride('${c.id}','${s.id}',this.value)"></label>`).join('')}
+          </div>` : ''}
+        </div>`;
+      }).join('')}
+    </section>`;
+}
+
+// ============ 管理层：老板 ============
+function bossBalance(id) {
+  const rech = state.recharges.filter((r) => r.bossId === id).reduce((s, r) => s + r.amount, 0);
+  const spent = state.orders.filter((o) => o.bossId === id && o.status === 'confirmed').reduce((s, o) => s + o.total, 0);
+  return { rech: round2(rech), spent: round2(spent), balance: round2(rech - spent) };
+}
+
+function viewBosses() {
+  return `
+    <section class="card">
+      <h2>添加老板</h2>
+      <div class="grid3">
+        <input id="newBossName" placeholder="名字 / 昵称">
+        <input id="newBossNote" placeholder="备注（可不填）">
+        <button class="btn" onclick="App.addBoss()">添加</button>
+      </div>
+    </section>
+    ${state.bosses.map((b) => {
+      const bal = bossBalance(b.id);
+      const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
+      const gs = state.gifts.filter((g) => g.bossId === b.id);
+      return `<section class="card">
+        <div class="grid3">
+          <label>名字<input value="${esc(b.name)}" onchange="App.bossSet('${b.id}','name',this.value)"></label>
+          <label>备注<input value="${esc(b.note)}" onchange="App.bossSet('${b.id}','note',this.value)"></label>
+          <div class="balance ${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b><small>充值 ${money(bal.rech)} · 消费 ${money(bal.spent)}</small></div>
+        </div>
+        <h3>充值</h3>
+        <div class="grid4">
+          <input id="rAmt_${b.id}" type="number" step="0.01" inputmode="decimal" placeholder="金额（退款填负数）">
+          <input id="rDate_${b.id}" type="date" value="${today()}">
+          <input id="rNote_${b.id}" placeholder="备注">
+          <button class="btn sm" onclick="App.addRecharge('${b.id}')">记充值</button>
+        </div>
+        ${rs.map((r) => `<div class="line"><span>${esc(r.date)}</span><b>${money(r.amount)}</b><span class="muted">${esc(r.note)}</span><button class="x" onclick="App.delRecharge('${r.id}')">×</button></div>`).join('')}
+        <h3>赠送权益</h3>
+        <div class="grid3">
+          <input id="gName_${b.id}" placeholder="比如：群冠 7 天">
+          <input id="gNote_${b.id}" placeholder="备注">
+          <button class="btn sm" onclick="App.addGift('${b.id}')">添加权益</button>
+        </div>
+        ${gs.map((g) => `<div class="line">
+          <span>${esc(g.name)}</span><span class="muted">${esc(g.note)}</span>
+          <label class="check"><input type="checkbox" ${g.used ? 'checked' : ''} onchange="App.giftUsed('${g.id}', this.checked)">已使用</label>
+          <button class="x" onclick="App.delGift('${g.id}')">×</button></div>`).join('') || '<p class="muted small">还没有赠送权益</p>'}
+        <div class="row">${state.orders.some((o) => o.bossId === b.id) || rs.length ? '' : `<button class="btn sm danger" onclick="App.deleteBoss('${b.id}')">删除这个老板</button>`}</div>
+      </section>`;
+    }).join('')}`;
+}
+
+// ============ 管理层：价目表 ============
+function viewPrices() {
+  return `
+    <section class="card">
+      <h2>等级</h2>
+      <p class="hint">可以改名、增加等级。加了新等级后，在下面按等级定价的表里会多出一列。</p>
+      <div class="chips">${state.tiers.map((t) => `<span class="tier-edit"><input value="${esc(t.name)}" onchange="App.tierRename('${t.id}', this.value)">${state.companions.some((c) => c.tierId === t.id) ? '' : `<button class="x" onclick="App.tierDelete('${t.id}')">×</button>`}</span>`).join('')}</div>
+      <div class="grid3"><input id="newTier" placeholder="新等级名字"><button class="btn sm" onclick="App.tierAdd()">加等级</button></div>
+    </section>
+    ${ZONES.map((z) => {
+      const list = state.services.filter((s) => s.zone === z);
+      const tierRows = list.filter((s) => s.mode === 'tier');
+      const flatRows = list.filter((s) => s.mode === 'flat');
+      return `<section class="card">
+        <h2>${z}</h2>
+        ${tierRows.length ? `<div class="scroll"><table class="price">
+          <tr><th>项目</th><th>单位</th>${state.tiers.map((t) => `<th>${esc(t.name)}</th>`).join('')}<th></th></tr>
+          ${tierRows.map((s) => `<tr>
+            <td><input class="w-name" value="${esc(s.name)}" onchange="App.svcSet('${s.id}','name',this.value)"></td>
+            <td><input class="w-unit" value="${esc(s.unit)}" onchange="App.svcSet('${s.id}','unit',this.value)"></td>
+            ${state.tiers.map((t) => `<td><input class="w-num" type="number" step="0.01" value="${num((s.prices || {})[t.id]) ?? ''}" onchange="App.svcTierPrice('${s.id}','${t.id}',this.value)"></td>`).join('')}
+            <td><button class="x" onclick="App.svcDelete('${s.id}')">×</button></td></tr>
+            ${s.note !== undefined ? `<tr class="note-row"><td colspan="${state.tiers.length + 3}"><input class="w-note" value="${esc(s.note)}" placeholder="备注" onchange="App.svcSet('${s.id}','note',this.value)"></td></tr>` : ''}`).join('')}
+        </table></div>` : ''}
+        ${flatRows.length ? `<div class="scroll"><table class="price">
+          <tr><th>项目（统一价）</th><th>单位</th><th>价格</th><th></th></tr>
+          ${flatRows.map((s) => `<tr>
+            <td><input class="w-name" value="${esc(s.name)}" onchange="App.svcSet('${s.id}','name',this.value)"></td>
+            <td><input class="w-unit" value="${esc(s.unit)}" onchange="App.svcSet('${s.id}','unit',this.value)"></td>
+            <td><input class="w-num" type="number" step="0.01" value="${num(s.price) ?? ''}" onchange="App.svcSet('${s.id}','price',this.value)"></td>
+            <td><button class="x" onclick="App.svcDelete('${s.id}')">×</button></td></tr>`).join('')}
+        </table></div>` : ''}
+      </section>`;
+    }).join('')}
+    <section class="card">
+      <h2>新增项目</h2>
+      <div class="grid4">
+        <select id="nsZone">${ZONES.map((z) => `<option>${z}</option>`).join('')}</select>
+        <input id="nsName" placeholder="项目名">
+        <input id="nsUnit" placeholder="单位（局/小时/半小时/条…）">
+        <select id="nsMode"><option value="tier">按等级定价</option><option value="flat">统一价</option></select>
+      </div>
+      <button class="btn" onclick="App.svcAdd()">新增</button>
+      <p class="hint">改价只影响以后的新单，已经记下的单不会变。</p>
+    </section>`;
+}
+
+// ============ 管理层：设置 ============
+function viewSettings() {
+  return `
+    <section class="card">
+      <h2>基本设置</h2>
+      <div class="grid2">
+        <label>俱乐部名字<input value="${esc(state.settings.clubName)}" onchange="App.setting('clubName', this.value)"></label>
+        <label>默认抽成 %（俱乐部拿的比例）<input type="number" min="0" max="100" value="${state.settings.defaultCommission}" onchange="App.setting('defaultCommission', this.value)"></label>
+      </div>
+    </section>
+    <section class="card">
+      <h2>备份</h2>
+      <p class="hint">试用版的数据只存在这个浏览器里，清浏览器数据会丢。建议定期「导出备份」。</p>
+      <div class="row">
+        <button class="btn" onclick="App.exportData()">导出备份</button>
+        <label class="btn ghost">导入备份<input type="file" accept=".json" hidden onchange="App.importData(this.files[0])"></label>
+      </div>
+    </section>
+    <section class="card">
+      <h2>危险操作</h2>
+      <div class="row">
+        <button class="btn danger" onclick="App.clearLedger()">清空所有账目（保留价目表和人员）</button>
+        <button class="btn danger" onclick="App.resetAll()">全部恢复成示例数据</button>
+      </div>
+    </section>`;
+}
+
+// ============ 陪玩：我的单 ============
+function viewMine() {
+  const mine = state.orders.filter((o) => o.companionId === user.id && inRange(o.date));
+  const ok = sumOrders(mine.filter((o) => o.status === 'confirmed'));
+  const pend = mine.filter((o) => o.status === 'pending');
+  const c = companion(user.id);
+  return `
+    <section class="card">
+      <h2>我的单</h2>
+      <p class="muted">等级：${esc(tierName(c.tierId))} · 俱乐部抽成 ${commissionOf(c)}%</p>
+      ${rangeBar()}
+      <div class="stats">
+        <div><small>已确认单数</small><b>${ok.n}</b></div>
+        <div><small>流水</small><b>${money(ok.total)}</b></div>
+        <div><small>我的收入</small><b>${money(ok.comp)}</b></div>
+        <div><small>待确认</small><b>${pend.length}</b></div>
+      </div>
+      ${sortOrders(mine).map((o) => orderCard(o)).join('') || '<p class="muted">这段时间没有单</p>'}
+    </section>`;
+}
+
+// ============ 老板：我的账 ============
+function viewBoss() {
+  const b = boss(user.id);
+  const bal = bossBalance(b.id);
+  const orders = sortOrders(state.orders.filter((o) => o.bossId === b.id));
+  const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
+  const gs = state.gifts.filter((g) => g.bossId === b.id);
+  return `
+    <section class="card">
+      <div class="stats">
+        <div class="${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b></div>
+        <div><small>累计充值</small><b>${money(bal.rech)}</b></div>
+        <div><small>累计消费</small><b>${money(bal.spent)}</b></div>
+        <div><small>下单数</small><b>${orders.filter((o) => o.status === 'confirmed').length}</b></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>赠送权益</h2>
+      ${gs.map((g) => `<div class="line"><span>${esc(g.name)}</span><span class="muted">${esc(g.note)}</span>${g.used ? '<span class="badge">已使用</span>' : '<span class="badge ok">未使用</span>'}</div>`).join('') || '<p class="muted">暂无</p>'}
+    </section>
+    <section class="card">
+      <h2>我的消费</h2>
+      ${orders.map((o) => orderCard(o, { showSplit: false })).join('') || '<p class="muted">还没有单</p>'}
+    </section>
+    <section class="card">
+      <h2>充值记录</h2>
+      ${rs.map((r) => `<div class="line"><span>${esc(r.date)}</span><b>${money(r.amount)}</b><span class="muted">${esc(r.note)}</span></div>`).join('') || '<p class="muted">暂无</p>'}
+    </section>`;
+}
+
+// ============ 点击/输入的处理 ============
+const App = {
+  login(role, id) { user = { role, id }; Store.saveUser(user); ui.tab = null; ui.draft = null; render(); },
+  logout() { user = null; Store.saveUser(null); render(); },
+  tab(k) { ui.tab = k; render(); window.scrollTo(0, 0); },
+  range(k) { ui.range = k; if (k === 'custom' && !ui.from) { ui.from = today(-7); ui.to = today(); } render(); },
+  setFrom(v) { ui.from = v; render(); },
+  setTo(v) { ui.to = v; render(); },
+  filter(k, v) { ui[k] = v; render(); },
+
+  // 录单
+  draft(k, v, quiet) { ui.draft[k] = v; if (quiet) return; render(); },
+  draftQuiet(k, v) { ui.draft[k] = v; refreshTotals(); },
+  item(i, k, v) { ui.draft.items[i][k] = v; render(); },
+  itemQty(i, v) { ui.draft.items[i].qty = v; refreshTotals(); },
+  addItem() { ui.draft.items.push({ serviceId: '', qty: 1 }); render(); },
+  removeItem(i) { ui.draft.items.splice(i, 1); if (!ui.draft.items.length) ui.draft.items.push({ serviceId: '', qty: 1 }); render(); },
+  cancelEdit() { ui.draft = newDraft(); ui.tab = 'orders'; render(); },
+  submitOrder() {
+    const d = ui.draft;
+    if (!d.companionId) return alert('请选择陪玩');
+    const items = d.items.filter((i) => i.serviceId);
+    if (!items.length) return alert('请至少选一个项目');
+    if (items.some((i) => !(num(i.qty) > 0))) return alert('数量要大于 0');
+    const o = computeOrder({ ...d, items });
+    if (o.items.some((i) => i.unitPrice === null)) return alert('有项目还没定价，请先到「价目表」或陪玩「专属价」里填上');
+    const base = { date: d.date || today(), companionId: d.companionId, bossId: d.bossId, note: d.note, ...o };
+    if (d.editingId) {
+      const old = state.orders.find((x) => x.id === d.editingId);
+      Object.assign(old, base);
+    } else {
+      state.orders.push({ id: uid('o'), status: user.role === 'admin' ? 'confirmed' : 'pending',
+        createdBy: user.role, createdAt: Date.now(), ...base });
+    }
+    save();
+    const msg = d.editingId ? '已保存修改' : user.role === 'admin' ? `已记下：${money(o.total)}` : `已提交，等管理层确认：${money(o.total)}`;
+    const keep = d.editingId ? null : { companionId: d.companionId, bossId: d.bossId, date: d.date };
+    ui.draft = newDraft();
+    if (keep) Object.assign(ui.draft, keep); // 连续录单时保留陪玩/老板/日期
+    else ui.tab = 'orders';
+    render();
+    toast(msg);
+  },
+
+  // 账单
+  confirmOrder(id) { state.orders.find((o) => o.id === id).status = 'confirmed'; save(); render(); toast('已确认'); },
+  deleteOrder(id) {
+    if (!confirm('确定删掉这张单吗？删了就找不回来了。')) return;
+    state.orders = state.orders.filter((o) => o.id !== id); save(); render();
+  },
+  editOrder(id) {
+    const o = state.orders.find((x) => x.id === id);
+    ui.draft = { editingId: id, date: o.date, companionId: o.companionId, bossId: o.bossId || '', adjust: o.adjust || '', note: o.note || '',
+      items: o.items.map((i) => ({ serviceId: i.serviceId, qty: i.qty })) };
+    ui.tab = 'entry'; render(); window.scrollTo(0, 0);
+    toast('注意：保存时会按「现在的」价格重新计算');
+  },
+
+  // 陪玩管理
+  addCompanion() {
+    const name = $('#newCompName').value.trim();
+    if (!name) return alert('请填名字');
+    state.companions.push({ id: uid('c'), name, tierId: $('#newCompTier').value, commission: null, overrides: {}, active: true });
+    save(); render();
+  },
+  compSet(id, k, v) {
+    const c = companion(id);
+    if (k === 'commission') v = num(v);
+    c[k] = v; save(); render();
+  },
+  compOverride(id, sid, v) {
+    const c = companion(id);
+    if (num(v) === null) delete c.overrides[sid]; else c.overrides[sid] = num(v);
+    save();
+  },
+  toggleComp(id) { ui.openCompanion = ui.openCompanion === id ? null : id; render(); },
+  deleteCompanion(id) { if (!confirm('删除这个陪玩？')) return; state.companions = state.companions.filter((c) => c.id !== id); save(); render(); },
+
+  // 老板管理
+  addBoss() {
+    const name = $('#newBossName').value.trim();
+    if (!name) return alert('请填名字');
+    state.bosses.push({ id: uid('b'), name, note: $('#newBossNote').value.trim() }); save(); render();
+  },
+  bossSet(id, k, v) { boss(id)[k] = v; save(); },
+  deleteBoss(id) { if (!confirm('删除这个老板？')) return; state.bosses = state.bosses.filter((b) => b.id !== id); state.gifts = state.gifts.filter((g) => g.bossId !== id); save(); render(); },
+  addRecharge(bid) {
+    const amt = num($('#rAmt_' + bid).value);
+    if (amt === null || amt === 0) return alert('请填金额');
+    state.recharges.push({ id: uid('r'), bossId: bid, amount: amt, date: $('#rDate_' + bid).value || today(), note: $('#rNote_' + bid).value.trim() });
+    save(); render(); toast('已记充值');
+  },
+  delRecharge(id) { if (!confirm('删掉这条充值记录？')) return; state.recharges = state.recharges.filter((r) => r.id !== id); save(); render(); },
+  addGift(bid) {
+    const name = $('#gName_' + bid).value.trim();
+    if (!name) return alert('请填权益名称');
+    state.gifts.push({ id: uid('g'), bossId: bid, name, note: $('#gNote_' + bid).value.trim(), used: false, date: today() });
+    save(); render();
+  },
+  giftUsed(id, v) { state.gifts.find((g) => g.id === id).used = v; save(); },
+  delGift(id) { if (!confirm('删掉这项权益？')) return; state.gifts = state.gifts.filter((g) => g.id !== id); save(); render(); },
+
+  // 价目表
+  svcSet(id, k, v) { const s = service(id); s[k] = k === 'price' ? num(v) : v; save(); },
+  svcTierPrice(id, tid, v) { const s = service(id); s.prices = s.prices || {}; if (num(v) === null) delete s.prices[tid]; else s.prices[tid] = num(v); save(); },
+  svcDelete(id) { if (!confirm('删掉这个项目？已经记下的单不受影响。')) return; state.services = state.services.filter((s) => s.id !== id); save(); render(); },
+  svcAdd() {
+    const name = $('#nsName').value.trim(), unit = $('#nsUnit').value.trim();
+    if (!name || !unit) return alert('请填项目名和单位');
+    const mode = $('#nsMode').value;
+    state.services.push({ id: uid('s'), zone: $('#nsZone').value, name, unit, mode, ...(mode === 'tier' ? { prices: {}, note: '' } : { price: null }) });
+    save(); render(); toast('已新增，请在上面的表里填价格');
+  },
+  tierRename(id, v) { state.tiers.find((t) => t.id === id).name = v; save(); render(); },
+  tierAdd() { const n = $('#newTier').value.trim(); if (!n) return; state.tiers.push({ id: uid('t'), name: n }); save(); render(); },
+  tierDelete(id) { if (!confirm('删掉这个等级？它的价格也会一起删掉。')) return; state.tiers = state.tiers.filter((t) => t.id !== id); save(); render(); },
+
+  // 设置
+  setting(k, v) { state.settings[k] = k === 'defaultCommission' ? (num(v) ?? 0) : v; save(); render(); },
+  exportData() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `记账备份-${today()}.json`;
+    a.click();
+  },
+  importData(file) {
+    if (!file) return;
+    file.text().then((t) => {
+      try {
+        const s = JSON.parse(t);
+        if (!s.orders || !s.services) throw new Error('格式不对');
+        if (!confirm('导入会覆盖现在的全部数据，确定吗？')) return;
+        state = s; save(); render(); toast('已导入');
+      } catch (e) { alert('这个文件不是记账备份：' + e.message); }
+    });
+  },
+  clearLedger() {
+    if (!confirm('清空所有单子、充值和赠送权益？价目表和人员会保留。')) return;
+    state.orders = []; state.recharges = []; state.gifts = []; save(); render(); toast('已清空');
+  },
+  resetAll() {
+    if (!confirm('全部恢复成示例数据？你改过的价目表、人员、账目都会没了。')) return;
+    state = makeDefaultState(); seedOrders(); save(); user = { role: 'admin' }; Store.saveUser(user); ui.draft = null; render();
+  },
+};
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
+
+window.App = App;
+init();
