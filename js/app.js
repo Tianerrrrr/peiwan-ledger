@@ -42,6 +42,14 @@ function commissionOf(comp) {
   return num(state.settings.defaultCommission) || 0;
 }
 
+// 老板的折扣：没设就是 100（不打折）。95 表示 95 折。
+function discountOf(b) {
+  const d = b ? num(b.discount) : null;
+  return d !== null && d > 0 && d <= 100 ? d : 100;
+}
+// 按平常的说法显示：95 → 95折，90 → 9折
+const discountText = (d) => (d >= 100 ? '不打折' : d % 10 === 0 ? `${d / 10}折` : `${String(d).replace('.', '')}折`);
+
 // 把草稿算成一张完整的单（价格在下单时「拍快照」存下来，以后改价目表不会影响旧账）
 function computeOrder(d) {
   const comp = companion(d.companionId);
@@ -59,10 +67,12 @@ function computeOrder(d) {
     };
   });
   const adjust = num(d.adjust) || 0;
-  const total = round2(items.reduce((s, i) => s + i.subtotal, 0) + adjust);
+  const original = round2(items.reduce((s, i) => s + i.subtotal, 0) + adjust); // 原价
+  const discount = discountOf(boss(d.bossId));                                  // 老板折扣，比如 95 = 95折
+  const total = round2(original * discount / 100);                              // 实际扣老板的钱
   const rate = commissionOf(comp);
-  const clubIncome = round2(total * rate / 100);
-  return { items, adjust, total, commissionRate: rate, clubIncome, companionIncome: round2(total - clubIncome) };
+  const clubIncome = round2(total * rate / 100); // 按折后价抽成：俱乐部和陪玩按比例一起让利
+  return { items, adjust, original, discount, total, commissionRate: rate, clubIncome, companionIncome: round2(total - clubIncome) };
 }
 
 // ============ 日期范围 ============
@@ -205,9 +215,9 @@ function viewEntry() {
       <div class="grid2">
         <label>日期<input type="date" value="${esc(d.date)}" onchange="App.draft('date', this.value, true)"></label>
         <label>陪玩${compSelect}</label>
-        <label>老板<select onchange="App.draft('bossId', this.value, true)">
+        <label>老板<select onchange="App.draft('bossId', this.value)">
           <option value="">未登记老板</option>
-          ${state.bosses.map((b) => `<option value="${b.id}" ${b.id === d.bossId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
+          ${state.bosses.map((b) => `<option value="${b.id}" ${b.id === d.bossId ? 'selected' : ''}>${esc(b.name)}${discountOf(b) < 100 ? `（${discountText(discountOf(b))}）` : ''}</option>`).join('')}
         </select></label>
       </div>
 
@@ -243,7 +253,10 @@ function viewEntry() {
 }
 
 function totalsHtml(o) {
-  return `<div><span>合计</span><b>${money(o.total)}</b></div>
+  const disc = o.discount < 100
+    ? `<div class="muted"><span>原价</span><span>${money(o.original)}</span></div>
+       <div class="muted"><span>老板${discountText(o.discount)}</span><span>−${money(o.original - o.total)}</span></div>` : '';
+  return `${disc}<div><span>${o.discount < 100 ? '折后合计（扣老板余额）' : '合计'}</span><b>${money(o.total)}</b></div>
     <div><span>俱乐部抽成（${o.commissionRate}%）</span><b>${money(o.clubIncome)}</b></div>
     <div><span>陪玩收入</span><b>${money(o.companionIncome)}</b></div>`;
 }
@@ -275,7 +288,7 @@ function orderCard(o, opts = {}) {
   return `<div class="order">
     <div class="order-head"><span>${esc(o.date)}</span>${st}<b>${money(o.total)}</b></div>
     <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
-    <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
+    <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.discount < 100 ? `；原价 ${money(o.original)}，${discountText(o.discount)}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
     ${split}
     ${actions ? `<div class="row">${actions}</div>` : ''}
   </div>`;
@@ -419,9 +432,10 @@ function viewBosses() {
       const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
       const gs = state.gifts.filter((g) => g.bossId === b.id);
       return `<section class="card">
-        <div class="grid3">
+        <div class="grid4">
           <label>名字<input value="${esc(b.name)}" onchange="App.bossSet('${b.id}','name',this.value)"></label>
           <label>备注<input value="${esc(b.note)}" onchange="App.bossSet('${b.id}','note',this.value)"></label>
+          <label>折扣（95 = 95折，空着 = 不打折）<input type="number" min="1" max="100" step="0.5" value="${b.discount ?? ''}" placeholder="100" onchange="App.bossSet('${b.id}','discount',this.value)"></label>
           <div class="balance ${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b><small>充值 ${money(bal.rech)} · 消费 ${money(bal.spent)}</small></div>
         </div>
         <h3>充值</h3>
@@ -656,7 +670,11 @@ const App = {
     if (!name) return alert('请填名字');
     state.bosses.push({ id: uid('b'), name, note: $('#newBossNote').value.trim() }); save(); render();
   },
-  bossSet(id, k, v) { boss(id)[k] = v; save(); },
+  bossSet(id, k, v) {
+    if (k === 'discount') { v = num(v); if (v !== null && (v <= 0 || v > 100)) { alert('折扣要在 1 到 100 之间，比如 95'); render(); return; } }
+    boss(id)[k] = v; save();
+    if (k === 'discount') { render(); toast(`已设为${discountText(discountOf(boss(id)))}，只影响以后的新单`); }
+  },
   deleteBoss(id) { if (!confirm('删除这个老板？')) return; state.bosses = state.bosses.filter((b) => b.id !== id); state.gifts = state.gifts.filter((g) => g.bossId !== id); save(); render(); },
   addRecharge(bid) {
     const amt = num($('#rAmt_' + bid).value);
