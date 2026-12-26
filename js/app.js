@@ -150,6 +150,10 @@ function render() {
   const views = { entry: viewEntry, orders: viewOrders, summary: viewSummary, companions: viewCompanions,
     bosses: viewBosses, prices: viewPrices, settings: viewSettings, mine: viewMine, boss: viewBoss };
 
+  // 重画页面会让分区滚回顶部，先记下每个分区滑到哪里
+  const zonePos = {};
+  document.querySelectorAll('.zone-scroll').forEach((el) => { zonePos[el.dataset.zone] = [el.scrollTop, el.scrollLeft]; });
+
   app.innerHTML = `
     <header class="top">
       <div class="brand">${esc(state.settings.clubName)} · 记账</div>
@@ -158,6 +162,7 @@ function render() {
     <nav class="tabs">${tabs.map(([k, n]) => `<button class="${ui.tab === k ? 'on' : ''}" onclick="App.tab('${k}')">${n}</button>`).join('')}</nav>
     <main>${views[ui.tab]()}</main>
     <footer class="foot">试用版：数据只保存在这台设备的这个浏览器里</footer>`;
+  document.querySelectorAll('.zone-scroll').forEach((el) => { [el.scrollTop, el.scrollLeft] = zonePos[el.dataset.zone] || [0, 0]; });
 }
 
 // ============ 登录 / 切换身份 ============
@@ -487,7 +492,8 @@ function viewPrices() {
       const flatRows = list.filter((s) => s.mode === 'flat');
       return `<section class="card">
         <h2>${z}</h2>
-        ${tierRows.length ? `<div class="scroll"><table class="price">
+        <div class="zone-scroll" data-zone="${z}" tabindex="0" role="region" aria-label="${z}价目表">
+        ${tierRows.length ? `<table class="price">
           <tr><th>项目</th><th>单位</th>${state.tiers.map((t) => `<th>${esc(t.name)}</th>`).join('')}<th></th></tr>
           ${tierRows.map((s) => `<tr>
             <td><input class="w-name" value="${esc(s.name)}" onchange="App.svcSet('${s.id}','name',this.value)"></td>
@@ -495,15 +501,16 @@ function viewPrices() {
             ${state.tiers.map((t) => `<td><input class="w-num" type="number" step="0.01" value="${num((s.prices || {})[t.id]) ?? ''}" onchange="App.svcTierPrice('${s.id}','${t.id}',this.value)"></td>`).join('')}
             <td><button class="x" onclick="App.svcDelete('${s.id}')">×</button></td></tr>
             ${s.note !== undefined ? `<tr class="note-row"><td colspan="${state.tiers.length + 3}"><input class="w-note" value="${esc(s.note)}" placeholder="备注" onchange="App.svcSet('${s.id}','note',this.value)"></td></tr>` : ''}`).join('')}
-        </table></div>` : ''}
-        ${flatRows.length ? `<div class="scroll"><table class="price">
+        </table>` : ''}
+        ${flatRows.length ? `<table class="price">
           <tr><th>项目（统一价）</th><th>单位</th><th>价格</th><th></th></tr>
           ${flatRows.map((s) => `<tr>
             <td><input class="w-name" value="${esc(s.name)}" onchange="App.svcSet('${s.id}','name',this.value)"></td>
             <td><input class="w-unit" value="${esc(s.unit)}" onchange="App.svcSet('${s.id}','unit',this.value)"></td>
             <td><input class="w-num" type="number" step="0.01" value="${num(s.price) ?? ''}" onchange="App.svcSet('${s.id}','price',this.value)"></td>
             <td><button class="x" onclick="App.svcDelete('${s.id}')">×</button></td></tr>`).join('')}
-        </table></div>` : ''}
+        </table>` : ''}
+        </div>
       </section>`;
     }).join('')}
     <section class="card">
