@@ -51,11 +51,16 @@ function discountOf(b) {
 const discountText = (d) => (d >= 100 ? '不打折' : d % 10 === 0 ? `${d / 10}折` : `${String(d).replace('.', '')}折`);
 
 // 把草稿算成一张完整的单（价格在下单时「拍快照」存下来，以后改价目表不会影响旧账）
+// 修改旧单时 d.snap 是当时的快照：没换陪玩就沿用原单价和抽成，没换老板就沿用原折扣。
+function snapItem(d, serviceId) {
+  return d.snap && d.snap.companionId === d.companionId ? d.snap.items.find((i) => i.serviceId === serviceId) : undefined;
+}
 function computeOrder(d) {
   const comp = companion(d.companionId);
   const items = d.items.map((it) => {
-    const svc = service(it.serviceId);
-    const price = unitPriceFor(comp, svc);
+    const old = snapItem(d, it.serviceId);
+    const svc = old || service(it.serviceId);
+    const price = old ? old.unitPrice : unitPriceFor(comp, svc);
     const qty = num(it.qty) || 0;
     return {
       serviceId: it.serviceId,
@@ -68,9 +73,9 @@ function computeOrder(d) {
   });
   const adjust = num(d.adjust) || 0;
   const original = round2(items.reduce((s, i) => s + i.subtotal, 0) + adjust); // 原价
-  const discount = discountOf(boss(d.bossId));                                  // 老板折扣，比如 95 = 95折
+  const discount = d.snap && d.snap.bossId === d.bossId ? d.snap.discount : discountOf(boss(d.bossId)); // 老板折扣，比如 95 = 95折
   const total = round2(original * discount / 100);                              // 实际扣老板的钱
-  const rate = commissionOf(comp);
+  const rate = d.snap && d.snap.companionId === d.companionId ? d.snap.commissionRate : commissionOf(comp);
   const clubIncome = round2(total * rate / 100); // 按折后价抽成：俱乐部和陪玩按比例一起让利
   return { items, adjust, original, discount, total, commissionRate: rate, clubIncome, companionIncome: round2(total - clubIncome) };
 }
@@ -185,12 +190,17 @@ function newDraft() {
     items: [{ serviceId: '', qty: 1 }] };
 }
 
-function serviceOptions(comp, selected) {
-  return ZONES.map((z) => {
+function serviceOptions(d, selected) {
+  const comp = companion(d.companionId);
+  const old = snapItem(d, selected);
+  // 旧单里的项目可能已经从价目表删掉了，补一个选项，不然下拉框会变成空白
+  const gone = old && !service(selected) ? `<option value="${esc(selected)}" selected>${esc(old.name)} · ${money(old.unitPrice)}/${esc(old.unit)}（已从价目表删除）</option>` : '';
+  return gone + ZONES.map((z) => {
     const list = state.services.filter((s) => s.zone === z);
     if (!list.length) return '';
     return `<optgroup label="${z}">${list.map((s) => {
-      const p = unitPriceFor(comp, s);
+      const kept = snapItem(d, s.id);
+      const p = kept ? kept.unitPrice : unitPriceFor(comp, s);
       return `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${esc(s.name)} · ${p === null ? '未定价' : money(p) + '/' + esc(s.unit)}</option>`;
     }).join('')}</optgroup>`;
   }).join('');
@@ -212,6 +222,7 @@ function viewEntry() {
     <section class="card">
       <h2>${d.editingId ? '修改这张单' : '录一笔单'}</h2>
       ${!isAdmin ? '<p class="hint">你录的单要管理层确认后才算进账。</p>' : ''}
+      ${d.snap ? '<p class="hint">这张单沿用当时的价格、折扣和抽成；换陪玩或老板会按新的人重算。<button class="link" onclick="App.repriceDraft()">按现在的价格重算</button></p>' : ''}
       <div class="grid2">
         <label>日期<input type="date" value="${esc(d.date)}" onchange="App.draft('date', this.value, true)"></label>
         <label>陪玩${compSelect}</label>
@@ -228,9 +239,9 @@ function viewEntry() {
           const svc = service(it.serviceId);
           return `<div class="item-row">
             <select onchange="App.item(${i}, 'serviceId', this.value)">
-              <option value="">选择项目</option>${serviceOptions(comp, it.serviceId)}
+              <option value="">选择项目</option>${serviceOptions(d, it.serviceId)}
             </select>
-            <div class="qty"><input type="number" min="0" step="0.5" inputmode="decimal" value="${esc(it.qty)}" oninput="App.itemQty(${i}, this.value)"><span>${svc ? esc(svc.unit) : ''}</span></div>
+            <div class="qty"><input type="number" min="0" step="0.5" inputmode="decimal" value="${esc(it.qty)}" oninput="App.itemQty(${i}, this.value)"><span>${it.serviceId ? esc(li.unit) : ''}</span></div>
             <div class="sub" id="sub${i}">${li.unitPrice === null ? (it.serviceId ? '<span class="warn">没定价</span>' : '') : money(li.subtotal)}</div>
             <button class="x" title="删掉这一项" onclick="App.removeItem(${i})">×</button>
           </div>${svc && svc.note ? `<div class="hint item-note">${esc(svc.note)}</div>` : ''}`;
@@ -639,10 +650,12 @@ const App = {
   editOrder(id) {
     const o = state.orders.find((x) => x.id === id);
     ui.draft = { editingId: id, date: o.date, companionId: o.companionId, bossId: o.bossId || '', adjust: o.adjust || '', note: o.note || '',
-      items: o.items.map((i) => ({ serviceId: i.serviceId, qty: i.qty })) };
+      items: o.items.map((i) => ({ serviceId: i.serviceId, qty: i.qty })),
+      snap: { companionId: o.companionId, bossId: o.bossId || '', discount: o.discount ?? 100, commissionRate: o.commissionRate,
+        items: o.items.map((i) => ({ ...i })) } };
     ui.tab = 'entry'; render(); window.scrollTo(0, 0);
-    toast('注意：保存时会按「现在的」价格重新计算');
   },
+  repriceDraft() { ui.draft.snap = null; render(); toast('已改用现在的价格，保存后生效'); },
 
   // 陪玩管理
   addCompanion() {
