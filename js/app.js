@@ -316,6 +316,7 @@ function orderCard(o, opts = {}) {
   } else if (user.role === 'companion' && o.status === 'pending') {
     actions = `<button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>`;
   }
+  if (user.role !== 'boss') actions += `<button class="btn sm ghost" onclick="App.repeatOrder('${o.id}')">再来一单</button>`;
   return `<div class="order">
     <div class="order-head"><span>${esc(o.date)}</span>${st}${paid}<b>${money(o.total)}</b></div>
     <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
@@ -810,6 +811,15 @@ const App = {
       snap: { companionId: o.companionId, bossId: o.bossId || '', discount: o.discount ?? 100, commissionRate: o.commissionRate,
         items: o.items.map((i) => ({ ...i })) } };
     ui.tab = 'entry'; render(); window.scrollTo(0, 0);
+  },
+  // 照着旧单新开一张：日期用今天，价格按现在的算
+  repeatOrder(id) {
+    const o = state.orders.find((x) => x.id === id);
+    const items = o.items.filter((i) => service(i.serviceId)).map((i) => ({ serviceId: i.serviceId, qty: i.qty }));
+    ui.draft = { ...newDraft(), companionId: o.companionId, bossId: boss(o.bossId) ? o.bossId : '' };
+    if (items.length) ui.draft.items = items;
+    ui.tab = 'entry'; render(); window.scrollTo(0, 0);
+    toast('已照着填好，核对后再保存');
   },
   repriceDraft() { ui.draft.snap = null; render(); toast('已改用现在的价格，保存后生效'); },
 

@@ -145,6 +145,15 @@ test('按老板汇总，消费多的排前面', () => {
   eq(round2(rows[0][1].total), bossBalance('b1').spent);
 });
 
+test('再来一单用今天的日期和现在的价格，不动旧单', () => {
+  const o = findOrder('c1', 'b1'), before = JSON.stringify(o), n = state.orders.length;
+  service('s_pw_ju').prices.t_jishu = 30;
+  App.repeatOrder(o.id);
+  App.submitOrder();
+  const made = state.orders[n];
+  eq([made.date, made.total, JSON.stringify(o) === before], [today(), 150, true]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
