@@ -13,7 +13,7 @@ let user = null;    // 当前身份 { role: 'admin' | 'companion' | 'boss', id }
 const ui = {
   tab: null,
   range: 'month', from: '', to: '',
-  fCompanion: '', fBoss: '', fStatus: '',
+  fCompanion: '', fBoss: '', fStatus: '', q: '',
   openCompanion: null,
   draft: null,
 };
@@ -326,12 +326,19 @@ function sumOrders(list) {
 }
 
 // ============ 管理层：账单 ============
+// 搜索：可以输入几个词，用空格隔开，每个词都要找到
+function matchesSearch(o) {
+  const text = [o.date, compName(o.companionId), bossName(o.bossId), o.note, ...o.items.map((i) => i.name)].join(' ').toLowerCase();
+  return ui.q.toLowerCase().split(/\s+/).every((w) => text.includes(w));
+}
+
 // 符合当前筛选条件的单（页面显示和导出表格都用这一份，保证两边一致）
 function filteredOrders() {
   return sortOrders(state.orders.filter((o) => inRange(o.date)
     && (!ui.fCompanion || o.companionId === ui.fCompanion)
     && (!ui.fBoss || (ui.fBoss === '_none' ? !o.bossId : o.bossId === ui.fBoss))
-    && (!ui.fStatus || o.status === ui.fStatus)));
+    && (!ui.fStatus || o.status === ui.fStatus)
+    && matchesSearch(o)));
 }
 
 // CSV 的一格。数字原样写，方便在 Excel 里求和；
@@ -355,8 +362,16 @@ function ordersCsv(list) {
   return '\uFEFF' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
-function viewOrders() {
+function orderResults() {
   const list = filteredOrders();
+  return `<div class="row list-head">
+        <span class="muted">共 ${list.length} 张，合计 ${money(sumOrders(list).total)}</span>
+        ${list.length ? '<button class="btn sm ghost" onclick="App.exportOrders()">导出表格（CSV）</button>' : ''}
+      </div>
+      ${list.map((o) => orderCard(o)).join('') || `<p class="muted">${ui.q.trim() ? '没有找到符合的单' : '这段时间没有单'}</p>`}`;
+}
+
+function viewOrders() {
   const pending = state.orders.filter((o) => o.status === 'pending').length;
   return `
     <section class="card">
@@ -372,11 +387,8 @@ function viewOrders() {
           <option value="confirmed" ${ui.fStatus === 'confirmed' ? 'selected' : ''}>已确认</option>
           <option value="pending" ${ui.fStatus === 'pending' ? 'selected' : ''}>待确认</option></select>
       </div>
-      <div class="row list-head">
-        <span class="muted">共 ${list.length} 张，合计 ${money(sumOrders(list).total)}</span>
-        ${list.length ? '<button class="btn sm ghost" onclick="App.exportOrders()">导出表格（CSV）</button>' : ''}
-      </div>
-      ${list.map((o) => orderCard(o)).join('') || '<p class="muted">这段时间没有单</p>'}
+      <input type="search" class="search" value="${esc(ui.q)}" oninput="App.search(this.value)" placeholder="搜索陪玩、老板、项目或备注" aria-label="搜索账单">
+      <div id="orderResults">${orderResults()}</div>
     </section>`;
 }
 
@@ -715,6 +727,7 @@ const App = {
   },
 
   // 账单
+  search(v) { ui.q = v; $('#orderResults').innerHTML = orderResults(); }, // 只更新结果，输入框不会失去光标
   exportOrders() {
     const list = filteredOrders();
     if (!list.length) return alert('现在的筛选条件下没有单可以导出');

@@ -10,7 +10,7 @@ function test(name, fn) {
   seedOrders();
   user = { role: 'admin' };
   alerts = [];
-  Object.assign(ui, { tab: null, range: 'all', from: '', to: '', fCompanion: '', fBoss: '', fStatus: '', draft: null });
+  Object.assign(ui, { tab: null, range: 'all', from: '', to: '', fCompanion: '', fBoss: '', fStatus: '', q: '', draft: null });
   try { fn(); testResults.push({ ok: true, name }); } catch (e) { testResults.push({ ok: false, name: `${name}：${e.message}` }); }
 }
 function eq(actual, expected) {
@@ -94,6 +94,12 @@ test('没有折扣和原价的旧备份还能导入', () => {
   delete s.gifts;
   checkBackup(s);
   eq(s.gifts, []);
+});
+
+test('按陪玩、老板、项目和备注搜索账单', () => {
+  findOrder('c1', 'b1').note = 'VIP 老客户';
+  const count = (q) => { ui.q = q; return filteredOrders().length; };
+  eq([count(''), count('小樱'), count('小樱 王老板'), count('vip'), count('不存在')], [5, 2, 1, 1, 0]);
 });
 
 // ---- 新的测试加在这一行上面 ----
