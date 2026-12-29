@@ -86,6 +86,7 @@ label.check input { width: auto; }
 .totals div { display: flex; justify-content: space-between; }
 .totals div:first-child b { font-size: 20px; color: var(--pink-dark); }
 
+.list-head { justify-content: space-between; margin: 0 0 10px; }
 .order { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
 .order-head { display: flex; gap: 8px; align-items: center; }
 .order-head b { margin-left: auto; font-size: 17px; color: var(--pink-dark); }

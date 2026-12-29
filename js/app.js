@@ -326,11 +326,37 @@ function sumOrders(list) {
 }
 
 // ============ 管理层：账单 ============
-function viewOrders() {
-  const list = sortOrders(state.orders.filter((o) => inRange(o.date)
+// 符合当前筛选条件的单（页面显示和导出表格都用这一份，保证两边一致）
+function filteredOrders() {
+  return sortOrders(state.orders.filter((o) => inRange(o.date)
     && (!ui.fCompanion || o.companionId === ui.fCompanion)
     && (!ui.fBoss || (ui.fBoss === '_none' ? !o.bossId : o.bossId === ui.fBoss))
     && (!ui.fStatus || o.status === ui.fStatus)));
+}
+
+// CSV 的一格。数字原样写，方便在 Excel 里求和；
+// 文字如果以 = + - @ 开头（包括全角），前面加一个单引号，不让 Excel 当成公式执行。
+function csvCell(v) {
+  if (typeof v === 'number') return String(v);
+  let t = String(v ?? '');
+  if (/^\s*[=+\-@＝＋－＠]/.test(t)) t = "'" + t;
+  return '"' + t.replace(/"/g, '""') + '"';
+}
+
+function ordersCsv(list) {
+  const head = ['日期', '状态', '陪玩', '老板', '项目', '调整金额', '原价', '折扣', '合计', '抽成比例（%）', '俱乐部收入', '陪玩收入', '备注'];
+  const rows = list.map((o) => [
+    o.date, o.status === 'pending' ? '待确认' : '已确认', compName(o.companionId), bossName(o.bossId),
+    o.items.map((i) => `${i.name} ${i.qty}${i.unit} × ${money(i.unitPrice)}`).join('；'),
+    round2(o.adjust), round2(o.original ?? o.total), discountText(o.discount ?? 100), // 早期的单没有原价和折扣，按不打折算
+    round2(o.total), round2(o.commissionRate), round2(o.clubIncome), round2(o.companionIncome), o.note,
+  ]);
+  // 开头的 BOM 让 Excel 认出是 UTF-8，中文不会乱码
+  return '\uFEFF' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+function viewOrders() {
+  const list = filteredOrders();
   const pending = state.orders.filter((o) => o.status === 'pending').length;
   return `
     <section class="card">
@@ -346,7 +372,10 @@ function viewOrders() {
           <option value="confirmed" ${ui.fStatus === 'confirmed' ? 'selected' : ''}>已确认</option>
           <option value="pending" ${ui.fStatus === 'pending' ? 'selected' : ''}>待确认</option></select>
       </div>
-      <p class="muted">共 ${list.length} 张，合计 ${money(sumOrders(list).total)}</p>
+      <div class="row list-head">
+        <span class="muted">共 ${list.length} 张，合计 ${money(sumOrders(list).total)}</span>
+        ${list.length ? '<button class="btn sm ghost" onclick="App.exportOrders()">导出表格（CSV）</button>' : ''}
+      </div>
       ${list.map((o) => orderCard(o)).join('') || '<p class="muted">这段时间没有单</p>'}
     </section>`;
 }
@@ -649,6 +678,14 @@ const App = {
   },
 
   // 账单
+  exportOrders() {
+    const list = filteredOrders();
+    if (!list.length) return alert('现在的筛选条件下没有单可以导出');
+    const [f, t] = rangeDates();
+    const span = f || t ? `${f || '最早'}至${t || '最新'}` : '全部';
+    download(`账单-${span}.csv`, ordersCsv(list), 'text/csv;charset=utf-8');
+    toast(`已导出 ${list.length} 张单`);
+  },
   confirmOrder(id) { state.orders.find((o) => o.id === id).status = 'confirmed'; save(); render(); toast('已确认'); },
   deleteOrder(id) {
     if (!confirm('确定删掉这张单吗？删了就找不回来了。')) return;
@@ -730,11 +767,7 @@ const App = {
   // 设置
   setting(k, v) { state.settings[k] = k === 'defaultCommission' ? (num(v) ?? 0) : v; save(); render(); },
   exportData() {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `记账备份-${today()}.json`;
-    a.click();
+    download(`记账备份-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
   },
   importData(file) {
     if (!file) return;
@@ -756,6 +789,15 @@ const App = {
     state = makeDefaultState(); seedOrders(); save(); user = { role: 'admin' }; Store.saveUser(user); ui.draft = null; render();
   },
 };
+
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000); // 等浏览器存完再释放
+}
 
 function toast(msg) {
   const t = document.createElement('div');
