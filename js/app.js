@@ -633,6 +633,13 @@ function viewBoss() {
     </section>`;
 }
 
+// 抽成超出 0–100 会让俱乐部或陪玩的收入变成负数，直接拦下并恢复原来的值
+function validCommission(v) {
+  if (v === null || (v >= 0 && v <= 100)) return true;
+  alert('抽成要在 0 到 100 之间'); render();
+  return false;
+}
+
 // ============ 点击/输入的处理 ============
 const App = {
   login(role, id) { user = { role, id }; Store.saveUser(user); ui.tab = null; ui.draft = null; render(); },
@@ -710,7 +717,7 @@ const App = {
   },
   compSet(id, k, v) {
     const c = companion(id);
-    if (k === 'commission') v = num(v);
+    if (k === 'commission') { v = num(v); if (!validCommission(v)) return; }
     c[k] = v; save(); render();
   },
   compOverride(id, sid, v) {
@@ -765,7 +772,10 @@ const App = {
   tierDelete(id) { if (!confirm('删掉这个等级？它的价格也会一起删掉。')) return; state.tiers = state.tiers.filter((t) => t.id !== id); save(); render(); },
 
   // 设置
-  setting(k, v) { state.settings[k] = k === 'defaultCommission' ? (num(v) ?? 0) : v; save(); render(); },
+  setting(k, v) {
+    if (k === 'defaultCommission') { v = num(v) ?? 0; if (!validCommission(v)) return; }
+    state.settings[k] = v; save(); render();
+  },
   exportData() {
     download(`记账备份-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
   },

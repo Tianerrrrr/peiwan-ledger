@@ -68,6 +68,14 @@ test('负数金额的负号写在 ¥ 前面', () => {
   eq([money(-5), money(0), money(1234.5)], ['-¥5', '¥0', '¥1,234.5']);
 });
 
+test('抽成只能填 0 到 100', () => {
+  App.compSet('c1', 'commission', '120');
+  App.setting('defaultCommission', '-5');
+  eq([companion('c1').commission, state.settings.defaultCommission, alerts.length], [null, 20, 2]);
+  App.compSet('c1', 'commission', '0');
+  eq(companion('c1').commission, 0);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
