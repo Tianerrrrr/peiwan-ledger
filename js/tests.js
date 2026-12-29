@@ -102,6 +102,13 @@ test('按陪玩、老板、项目和备注搜索账单', () => {
   eq([count(''), count('小樱'), count('小樱 王老板'), count('vip'), count('不存在')], [5, 2, 1, 1, 0]);
 });
 
+test('余额低于提醒线才提醒，没充过值的不提醒', () => {
+  state.bosses.push({ id: 'b3', name: '散客', note: '' });
+  eq(['b1', 'b2', 'b3'].map(isLowBalance), [false, false, false]);
+  App.setting('lowBalance', '300');
+  eq(['b1', 'b2', 'b3'].map(isLowBalance), [false, true, false]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

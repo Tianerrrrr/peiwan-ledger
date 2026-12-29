@@ -474,8 +474,17 @@ function bossBalance(id) {
   return { rech: round2(rech), spent: round2(spent), balance: round2(rech - spent) };
 }
 
+// 余额提醒线。没充过值的老板是单次付款，不提醒。
+const lowBalanceLine = () => num(state.settings.lowBalance) ?? 100;
+function isLowBalance(id) {
+  const b = bossBalance(id);
+  return b.rech > 0 && b.balance < lowBalanceLine();
+}
+
 function viewBosses() {
+  const low = state.bosses.filter((b) => isLowBalance(b.id));
   return `
+    ${low.length ? `<p class="notice">余额低于 ${money(lowBalanceLine())}：${low.map((b) => `${esc(b.name)}（${money(bossBalance(b.id).balance)}）`).join('、')}</p>` : ''}
     <section class="card">
       <h2>添加老板</h2>
       <div class="grid3">
@@ -575,6 +584,7 @@ function viewSettings() {
       <div class="grid2">
         <label>俱乐部名字<input value="${esc(state.settings.clubName)}" onchange="App.setting('clubName', this.value)"></label>
         <label>默认抽成 %（俱乐部拿的比例）<input type="number" min="0" max="100" value="${state.settings.defaultCommission}" onchange="App.setting('defaultCommission', this.value)"></label>
+        <label>老板余额低于多少元时提醒<input type="number" min="0" value="${lowBalanceLine()}" onchange="App.setting('lowBalance', this.value)"></label>
       </div>
     </section>
     <section class="card">
@@ -623,6 +633,7 @@ function viewBoss() {
   const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
   const gs = state.gifts.filter((g) => g.bossId === b.id);
   return `
+    ${isLowBalance(b.id) ? '<p class="notice">余额不多了，需要的话请联系管理层充值。</p>' : ''}
     <section class="card">
       <div class="stats">
         <div class="${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b></div>
@@ -817,6 +828,7 @@ const App = {
   // 设置
   setting(k, v) {
     if (k === 'defaultCommission') { v = num(v) ?? 0; if (!validCommission(v)) return; }
+    if (k === 'lowBalance') v = Math.max(0, num(v) ?? 100);
     state.settings[k] = v; save(); render();
   },
   exportData() {
