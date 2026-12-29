@@ -1,0 +1,75 @@
+// 自动测试：用浏览器打开 tests.html 就会运行。每个测试都从一份全新的示例数据开始。
+
+const testResults = [];
+let alerts = [];
+window.alert = (m) => alerts.push(m);
+window.confirm = () => true;
+
+function test(name, fn) {
+  state = makeDefaultState();
+  seedOrders();
+  user = { role: 'admin' };
+  alerts = [];
+  Object.assign(ui, { tab: null, range: 'all', from: '', to: '', fCompanion: '', fBoss: '', fStatus: '', draft: null });
+  try { fn(); testResults.push({ ok: true, name }); } catch (e) { testResults.push({ ok: false, name: `${name}：${e.message}` }); }
+}
+function eq(actual, expected) {
+  const a = JSON.stringify(actual), b = JSON.stringify(expected);
+  if (a !== b) throw new Error(`应该是 ${b}，实际是 ${a}`);
+}
+const draftFor = (companionId, bossId, items, adjust = 0) => ({ companionId, bossId, adjust, items: items.map(([serviceId, qty]) => ({ serviceId, qty })) });
+const findOrder = (c, b) => state.orders.find((o) => o.companionId === c && o.bossId === b);
+
+test('按等级价和默认抽成算钱', () => {
+  const o = computeOrder(draftFor('c1', '', [['s_pw_ju', 5]]));
+  eq([o.total, o.clubIncome, o.companionIncome], [100, 20, 80]);
+});
+test('陪玩自己的抽成优先于默认抽成', () => {
+  const o = computeOrder(draftFor('c2', '', [['s_pw_ju', 3]]));
+  eq([o.total, o.commissionRate, o.clubIncome], [105, 15, 15.75]);
+});
+test('专属价优先于等级价', () => {
+  companion('c1').overrides.s_pw_ju = 50;
+  eq(computeOrder(draftFor('c1', '', [['s_pw_ju', 2]])).total, 100);
+});
+test('先加调整金额再打折，抽成按折后价算', () => {
+  boss('b1').discount = 90;
+  const o = computeOrder(draftFor('c1', 'b1', [['s_pw_ju', 5]], -10));
+  eq([o.original, o.total, o.clubIncome, o.companionIncome], [90, 81, 16.2, 64.8]);
+});
+test('俱乐部收入加陪玩收入等于合计', () => {
+  companion('c1').commission = 33;
+  const o = computeOrder(draftFor('c1', '', [['s_pw_ju', 1.5], ['s_tm_h', 1]]));
+  eq(round2(o.clubIncome + o.companionIncome), o.total);
+});
+test('改旧单时沿用当时的价格、折扣和抽成', () => {
+  const o = findOrder('c1', 'b1'), before = [o.total, o.clubIncome];
+  service('s_pw_ju').prices.t_jishu = 99;
+  boss('b1').discount = 80;
+  companion('c1').commission = 50;
+  App.editOrder(o.id);
+  App.submitOrder();
+  eq([o.total, o.clubIncome], before);
+});
+test('待确认的单不扣老板余额', () => {
+  const before = bossBalance('b1').balance;
+  const o = state.orders.find((x) => x.status === 'pending');
+  App.confirmOrder(o.id);
+  eq(bossBalance('b1').balance, round2(before - o.total));
+});
+test('导出表格时不让文字变成公式', () => {
+  eq([csvCell('=1+1'), csvCell('a"b'), csvCell(-5)], ['"\'=1+1"', '"a""b"', '-5']);
+});
+test('管理层每个页面都能打开', () => {
+  tabsFor('admin').forEach(([k]) => { App.tab(k); if (!$('main').textContent.trim()) throw new Error(k + ' 是空的'); });
+});
+
+// ---- 新的测试加在这一行上面 ----
+
+Store.clear();
+Store.saveUser(null);
+{
+  const failed = testResults.filter((x) => !x.ok).length;
+  $('#summary').textContent = failed ? `${failed} 个没通过，共 ${testResults.length} 个` : `全部通过，共 ${testResults.length} 个`;
+  $('#results').innerHTML = testResults.map((x) => `<li>${x.ok ? '通过' : '<b>没通过</b>'} · ${esc(x.name)}</li>`).join('');
+}

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>记账测试</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="card"><h2>自动测试</h2><p id="summary">运行中…</p><ul id="results"></ul></div>
+  <div id="app" hidden></div>
+  <script src="js/defaults.js"></script>
+  <script src="js/store.js"></script>
+  <script>
+    // 测试用单独的存储位置，不会碰到真实账目
+    Store.KEY = 'club-ledger-test';
+    Store.clear();
+  </script>
+  <script src="js/app.js"></script>
+  <script src="js/tests.js"></script>
+</body>
+</html>
