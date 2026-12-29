@@ -303,19 +303,21 @@ function refreshTotals() {
 // ============ 订单列表（共用） ============
 function orderCard(o, opts = {}) {
   const st = o.status === 'pending' ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>';
+  const paid = o.settledAt && opts.showSplit !== false ? `<span class="badge">工资已结 ${esc(o.settledAt)}</span>` : '';
   const items = o.items.map((i) => `${esc(i.name)} ${i.qty}${esc(i.unit)} × ${money(i.unitPrice)}`).join('；');
   const split = opts.showSplit !== false
     ? `<div class="split">俱乐部 ${money(o.clubIncome)}（${o.commissionRate}%）· 陪玩 ${money(o.companionIncome)}</div>` : '';
   let actions = '';
   if (user.role === 'admin') {
-    actions = `${o.status === 'pending' ? `<button class="btn sm" onclick="App.confirmOrder('${o.id}')">确认</button>` : ''}
+    actions = `${o.status === 'pending' ? `<button class="btn sm" onclick="App.confirmOrder('${o.id}')">确认</button>`
+      : `<button class="btn sm ghost" onclick="App.settleOrder('${o.id}', ${!o.settledAt})">${o.settledAt ? '撤销已结' : '结工资'}</button>`}
       <button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
       <button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">删</button>`;
   } else if (user.role === 'companion' && o.status === 'pending') {
     actions = `<button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>`;
   }
   return `<div class="order">
-    <div class="order-head"><span>${esc(o.date)}</span>${st}<b>${money(o.total)}</b></div>
+    <div class="order-head"><span>${esc(o.date)}</span>${st}${paid}<b>${money(o.total)}</b></div>
     <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
     <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.discount < 100 ? `；原价 ${money(o.original)}，${discountText(o.discount)}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
     ${split}
@@ -332,6 +334,10 @@ function rangeBar() {
 }
 
 const sortOrders = (list) => list.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+
+// 陪玩工资：已确认、还没结的单
+const isUnpaid = (o) => o.status === 'confirmed' && !o.settledAt;
+const unpaidTotal = (list) => round2(list.filter(isUnpaid).reduce((s, o) => s + o.companionIncome, 0));
 
 function sumOrders(list) {
   return list.reduce((s, o) => ({ n: s.n + 1, total: s.total + o.total, club: s.club + o.clubIncome, comp: s.comp + o.companionIncome }),
@@ -364,12 +370,12 @@ function csvCell(v) {
 }
 
 function ordersCsv(list) {
-  const head = ['日期', '状态', '陪玩', '老板', '项目', '调整金额', '原价', '折扣', '合计', '抽成比例（%）', '俱乐部收入', '陪玩收入', '备注'];
+  const head = ['日期', '状态', '陪玩', '老板', '项目', '调整金额', '原价', '折扣', '合计', '抽成比例（%）', '俱乐部收入', '陪玩收入', '工资', '备注'];
   const rows = list.map((o) => [
     o.date, o.status === 'pending' ? '待确认' : '已确认', compName(o.companionId), bossName(o.bossId),
     o.items.map((i) => `${i.name} ${i.qty}${i.unit} × ${money(i.unitPrice)}`).join('；'),
     round2(o.adjust), round2(o.original ?? o.total), discountText(o.discount ?? 100), // 早期的单没有原价和折扣，按不打折算
-    round2(o.total), round2(o.commissionRate), round2(o.clubIncome), round2(o.companionIncome), o.note,
+    round2(o.total), round2(o.commissionRate), round2(o.clubIncome), round2(o.companionIncome), o.settledAt ? `已结 ${o.settledAt}` : '未结', o.note,
   ]);
   // 开头的 BOM 让 Excel 认出是 UTF-8，中文不会乱码
   return '\uFEFF' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -632,6 +638,7 @@ function viewMine() {
         <div><small>已确认单数</small><b>${ok.n}</b></div>
         <div><small>流水</small><b>${money(ok.total)}</b></div>
         <div><small>我的收入</small><b>${money(ok.comp)}</b></div>
+        <div><small>还没结的工资</small><b>${money(unpaidTotal(mine))}</b></div>
         <div><small>待确认</small><b>${pend.length}</b></div>
       </div>
       ${sortOrders(mine).map((o) => orderCard(o)).join('') || '<p class="muted">这段时间没有单</p>'}
@@ -700,10 +707,17 @@ function checkBackup(s) {
   if (!s.bosses.every((b) => optNum(b.discount))) fail('老板的折扣不是数字');
   if (!s.recharges.every((x) => isNum(x.amount) && isDate(x.date))) fail('充值记录的金额或日期不对');
   s.orders.forEach((o) => {
-    if (!isDate(o.date)) fail('有账单的日期不对');
+    if (!isDate(o.date) || (o.settledAt && !isDate(o.settledAt))) fail('有账单的日期不对');
     if (!['total', 'clubIncome', 'companionIncome', 'commissionRate'].every((k) => isNum(o[k])) || ![o.adjust, o.original, o.discount].every(optNum)) fail('有账单的金额不对');
     if (!Array.isArray(o.items) || !o.items.every((i) => i && isId(i.serviceId) && isNum(i.qty) && optNum(i.unitPrice))) fail('有账单的项目不对');
   });
+}
+
+// 工资已经结掉的单先锁住，免得改了金额和付出去的钱对不上
+function settledBlocked(id) {
+  if (!state.orders.find((o) => o.id === id).settledAt) return false;
+  alert('这张单的工资已经结了。要改或删，请先点「撤销已结」。');
+  return true;
 }
 
 // ============ 点击/输入的处理 ============
@@ -761,11 +775,17 @@ const App = {
     toast(`已导出 ${list.length} 张单`);
   },
   confirmOrder(id) { state.orders.find((o) => o.id === id).status = 'confirmed'; save(); render(); toast('已确认'); },
+  settleOrder(id, paid) {
+    state.orders.find((o) => o.id === id).settledAt = paid ? today() : null;
+    save(); render(); toast(paid ? '已标记工资结清' : '已改回未结');
+  },
   deleteOrder(id) {
+    if (settledBlocked(id)) return;
     if (!confirm('确定删掉这张单吗？删了就找不回来了。')) return;
     state.orders = state.orders.filter((o) => o.id !== id); save(); render();
   },
   editOrder(id) {
+    if (settledBlocked(id)) return;
     const o = state.orders.find((x) => x.id === id);
     ui.draft = { editingId: id, date: o.date, companionId: o.companionId, bossId: o.bossId || '', adjust: o.adjust || '', note: o.note || '',
       items: o.items.map((i) => ({ serviceId: i.serviceId, qty: i.qty })),

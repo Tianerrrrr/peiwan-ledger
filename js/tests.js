@@ -115,6 +115,21 @@ test('录单时算出老板剩多少，改旧单不会重复扣', () => {
   eq(balanceAfter({ bossId: 'b1', editingId: o.id }, o.total), now);
 });
 
+test('结工资后不算未结，撤销后又算回来', () => {
+  const o = findOrder('c1', 'b1'), before = unpaidTotal(state.orders);
+  App.settleOrder(o.id, true);
+  eq([o.settledAt, unpaidTotal(state.orders)], [today(), round2(before - o.companionIncome)]);
+  App.settleOrder(o.id, false);
+  eq(unpaidTotal(state.orders), before);
+});
+test('工资已结的单不能直接改或删', () => {
+  const o = findOrder('c1', 'b1'), n = state.orders.length;
+  App.settleOrder(o.id, true);
+  App.editOrder(o.id);
+  App.deleteOrder(o.id);
+  eq([alerts.length, state.orders.length, !!(ui.draft && ui.draft.editingId)], [2, n, false]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
