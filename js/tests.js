@@ -130,6 +130,15 @@ test('工资已结的单不能直接改或删', () => {
   eq([alerts.length, state.orders.length, !!(ui.draft && ui.draft.editingId)], [2, n, false]);
 });
 
+test('一次结清只影响所选日期里已确认的单', () => {
+  ui.range = 'custom'; ui.from = today(-5); ui.to = today(-2);
+  App.settleCompanion('c1');
+  eq([!!findOrder('c1', 'b1').settledAt, !!findOrder('c1', 'b2').settledAt], [true, false]);
+  ui.range = 'all';
+  App.settleCompanion('c2');
+  eq(state.orders.filter((o) => o.companionId === 'c2').map((o) => !!o.settledAt), [true, false]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

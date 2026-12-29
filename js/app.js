@@ -434,9 +434,9 @@ function viewSummary() {
       ${pending ? `<p class="hint">另有 ${pending} 张待确认的单没算进来。</p>` : ''}
       <h3>按陪玩</h3>
       <div class="scroll"><table>
-        <tr><th>陪玩</th><th>等级</th><th>单数</th><th>流水</th><th>俱乐部</th><th>陪玩收入</th></tr>
+        <tr><th>陪玩</th><th>等级</th><th>单数</th><th>流水</th><th>俱乐部</th><th>陪玩收入</th><th>未结工资</th><th></th></tr>
         ${Object.entries(byComp).map(([id, os]) => { const s = sumOrders(os); const c = companion(id);
-          return `<tr><td>${esc(compName(id))}</td><td>${esc(c ? tierName(c.tierId) : '')}</td><td>${s.n}</td><td>${money(s.total)}</td><td>${money(s.club)}</td><td>${money(s.comp)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">没有数据</td></tr>'}
+          return `<tr><td>${esc(compName(id))}</td><td>${esc(c ? tierName(c.tierId) : '')}</td><td>${s.n}</td><td>${money(s.total)}</td><td>${money(s.club)}</td><td>${money(s.comp)}</td><td>${money(unpaidTotal(os))}</td><td>${os.some(isUnpaid) ? `<button class="btn sm ghost" onclick="App.settleCompanion('${id}')">全部结清</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">没有数据</td></tr>'}
       </table></div>
       <h3>按日期</h3>
       <div class="scroll"><table>
@@ -778,6 +778,12 @@ const App = {
   settleOrder(id, paid) {
     state.orders.find((o) => o.id === id).settledAt = paid ? today() : null;
     save(); render(); toast(paid ? '已标记工资结清' : '已改回未结');
+  },
+  settleCompanion(id) { // 只结汇总页当前日期范围里的单
+    const list = state.orders.filter((o) => o.companionId === id && inRange(o.date) && isUnpaid(o));
+    if (!list.length || !confirm(`把 ${compName(id)} 在所选日期里的 ${list.length} 张单，共 ${money(unpaidTotal(list))} 标记为工资已结？`)) return;
+    list.forEach((o) => { o.settledAt = today(); });
+    save(); render(); toast(`已结清 ${list.length} 张单`);
   },
   deleteOrder(id) {
     if (settledBlocked(id)) return;
