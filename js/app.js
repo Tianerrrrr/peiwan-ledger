@@ -733,6 +733,12 @@ function settledBlocked(id) {
   return true;
 }
 
+// 名字不能空；重名时先问一句，免得录单时选错人
+function nameOk(list, name, exceptId) {
+  if (!name) { alert('请填名字'); return false; }
+  return !list.some((x) => x.id !== exceptId && x.name.trim() === name) || confirm(`已经有叫「${name}」的了，确定要用一样的名字吗？`);
+}
+
 // ============ 点击/输入的处理 ============
 const App = {
   login(role, id) { user = { role, id }; Store.saveUser(user); ui.tab = null; ui.draft = null; render(); },
@@ -826,12 +832,13 @@ const App = {
   // 陪玩管理
   addCompanion() {
     const name = $('#newCompName').value.trim();
-    if (!name) return alert('请填名字');
+    if (!nameOk(state.companions, name)) return;
     state.companions.push({ id: uid('c'), name, tierId: $('#newCompTier').value, commission: null, overrides: {}, active: true });
     save(); render();
   },
   compSet(id, k, v) {
     const c = companion(id);
+    if (k === 'name') { v = v.trim(); if (!nameOk(state.companions, v, id)) { render(); return; } }
     if (k === 'commission') { v = num(v); if (!validCommission(v)) return; }
     c[k] = v; save(); render();
   },
@@ -846,10 +853,11 @@ const App = {
   // 老板管理
   addBoss() {
     const name = $('#newBossName').value.trim();
-    if (!name) return alert('请填名字');
+    if (!nameOk(state.bosses, name)) return;
     state.bosses.push({ id: uid('b'), name, note: $('#newBossNote').value.trim() }); save(); render();
   },
   bossSet(id, k, v) {
+    if (k === 'name') { v = v.trim(); if (!nameOk(state.bosses, v, id)) { render(); return; } }
     if (k === 'discount') { v = num(v); if (v !== null && (v <= 0 || v > 100)) { alert('折扣要在 1 到 100 之间，比如 95'); render(); return; } }
     boss(id)[k] = v; save();
     if (k === 'discount') { render(); toast(`已设为${discountText(discountOf(boss(id)))}，只影响以后的新单`); }

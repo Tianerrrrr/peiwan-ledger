@@ -154,6 +154,17 @@ test('再来一单用今天的日期和现在的价格，不动旧单', () => {
   eq([made.date, made.total, JSON.stringify(o) === before], [today(), 150, true]);
 });
 
+test('名字不能清空，重名要先确认', () => {
+  App.compSet('c1', 'name', '  ');
+  eq([companion('c1').name, alerts.length], ['小樱', 1]);
+  window.confirm = () => false;
+  App.bossSet('b1', 'name', '李老板');
+  window.confirm = () => true;
+  eq(boss('b1').name, '王老板');
+  App.bossSet('b1', 'name', '王老板');
+  eq(boss('b1').name, '王老板');
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
