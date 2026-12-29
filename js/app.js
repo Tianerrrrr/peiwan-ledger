@@ -163,6 +163,9 @@ function render() {
     <main>${views[ui.tab]()}</main>
     ${user.role === 'admin' && backupOverdue() ? `<p class="notice">${state.settings.lastBackup ? `上次备份是 ${esc(state.settings.lastBackup)}，` : '还没有备份过，'}数据只在这个浏览器里，清掉就没了。<button class="link" onclick="App.exportData()">现在备份</button></p>` : ''}
     <footer class="foot">试用版：数据只保存在这台设备的这个浏览器里</footer>`;
+  // 手机上标签栏放不下，重画后把当前标签滑回看得见的地方
+  const tabBar = $('.tabs'), on = $('.tabs .on');
+  tabBar.scrollLeft = on.offsetLeft - (tabBar.clientWidth - on.offsetWidth) / 2;
   document.querySelectorAll('.zone-scroll').forEach((el) => { [el.scrollTop, el.scrollLeft] = zonePos[el.dataset.zone] || [0, 0]; });
 }
 
