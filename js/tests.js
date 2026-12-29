@@ -139,6 +139,12 @@ test('一次结清只影响所选日期里已确认的单', () => {
   eq(state.orders.filter((o) => o.companionId === 'c2').map((o) => !!o.settledAt), [true, false]);
 });
 
+test('按老板汇总，消费多的排前面', () => {
+  const rows = groupByBoss(state.orders.filter((o) => o.status === 'confirmed'));
+  eq(rows.map(([id, s]) => [id, s.n]), [['b1', 2], ['b2', 2]]);
+  eq(round2(rows[0][1].total), bossBalance('b1').spent);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

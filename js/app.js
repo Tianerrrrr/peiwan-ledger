@@ -412,6 +412,13 @@ function viewOrders() {
 }
 
 // ============ 管理层：汇总 ============
+// 每个老板的合计，消费多的排前面
+function groupByBoss(list) {
+  const by = {};
+  list.forEach((o) => { (by[o.bossId || ''] = by[o.bossId || ''] || []).push(o); });
+  return Object.entries(by).map(([id, os]) => [id, sumOrders(os)]).sort((a, b) => b[1].total - a[1].total);
+}
+
 function viewSummary() {
   const list = state.orders.filter((o) => o.status === 'confirmed' && inRange(o.date));
   const all = sumOrders(list);
@@ -437,6 +444,11 @@ function viewSummary() {
         <tr><th>陪玩</th><th>等级</th><th>单数</th><th>流水</th><th>俱乐部</th><th>陪玩收入</th><th>未结工资</th><th></th></tr>
         ${Object.entries(byComp).map(([id, os]) => { const s = sumOrders(os); const c = companion(id);
           return `<tr><td>${esc(compName(id))}</td><td>${esc(c ? tierName(c.tierId) : '')}</td><td>${s.n}</td><td>${money(s.total)}</td><td>${money(s.club)}</td><td>${money(s.comp)}</td><td>${money(unpaidTotal(os))}</td><td>${os.some(isUnpaid) ? `<button class="btn sm ghost" onclick="App.settleCompanion('${id}')">全部结清</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">没有数据</td></tr>'}
+      </table></div>
+      <h3>按老板</h3>
+      <div class="scroll"><table>
+        <tr><th>老板</th><th>单数</th><th>消费</th><th>俱乐部</th></tr>
+        ${groupByBoss(list).map(([id, s]) => `<tr><td>${esc(bossName(id))}</td><td>${s.n}</td><td>${money(s.total)}</td><td>${money(s.club)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">没有数据</td></tr>'}
       </table></div>
       <h3>按日期</h3>
       <div class="scroll"><table>
