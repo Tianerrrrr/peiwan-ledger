@@ -274,7 +274,20 @@ function totalsHtml(o) {
        <div class="muted"><span>老板${discountText(o.discount)}</span><span>−${money(o.original - o.total)}</span></div>` : '';
   return `${disc}<div><span>${o.discount < 100 ? '折后合计（扣老板余额）' : '合计'}</span><b>${money(o.total)}</b></div>
     <div><span>俱乐部抽成（${o.commissionRate}%）</span><b>${money(o.clubIncome)}</b></div>
-    <div><span>陪玩收入</span><b>${money(o.companionIncome)}</b></div>`;
+    <div><span>陪玩收入</span><b>${money(o.companionIncome)}</b></div>${balanceAfterHtml(o)}`;
+}
+
+// 记下这张单以后老板还剩多少。改已确认的旧单时，先把旧单扣的钱加回来再算。
+function balanceAfter(d, total) {
+  const old = d.editingId && state.orders.find((x) => x.id === d.editingId);
+  const back = old && old.status === 'confirmed' && old.bossId === d.bossId ? old.total : 0;
+  return round2(bossBalance(d.bossId).balance + back - total);
+}
+function balanceAfterHtml(o) {
+  const d = ui.draft;
+  if (user.role !== 'admin' || !d.bossId || !(bossBalance(d.bossId).rech > 0)) return ''; // 余额只给管理层看
+  const left = balanceAfter(d, o.total);
+  return `<div class="${left < 0 ? 'neg' : 'muted'}"><span>${left < 0 ? '余额不够，记下后老板欠' : '记下后老板余额'}</span><b>${money(Math.abs(left))}</b></div>`;
 }
 
 function refreshTotals() {

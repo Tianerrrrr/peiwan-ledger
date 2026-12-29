@@ -109,6 +109,12 @@ test('余额低于提醒线才提醒，没充过值的不提醒', () => {
   eq(['b1', 'b2', 'b3'].map(isLowBalance), [false, true, false]);
 });
 
+test('录单时算出老板剩多少，改旧单不会重复扣', () => {
+  const now = bossBalance('b1').balance, o = findOrder('c1', 'b1');
+  eq(balanceAfter({ bossId: 'b1' }, 50), round2(now - 50));
+  eq(balanceAfter({ bossId: 'b1', editingId: o.id }, o.total), now);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
