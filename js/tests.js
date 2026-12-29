@@ -170,6 +170,16 @@ test('超过 7 天没备份才提醒', () => {
   eq([at(undefined), at(today(-8)), at(today(-7)), at(today())], [true, true, false, false]);
 });
 
+test('趋势图短的按天、长的按月，没单的日子记 0', () => {
+  const done = () => state.orders.filter((o) => o.status === 'confirmed');
+  const days = trendBuckets(done());
+  eq([days.length, days[0].total, days[1].total], [5, 100, 0]);
+  eq(round2(days.reduce((s, x) => s + x.total, 0)), round2(sumOrders(done()).total));
+  findOrder('c1', 'b1').date = today(-100);
+  const months = trendBuckets(done());
+  eq([months[0].key, months.length >= 4], [today(-100).slice(0, 7), true]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

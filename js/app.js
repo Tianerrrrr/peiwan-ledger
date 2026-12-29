@@ -417,6 +417,44 @@ function viewOrders() {
 }
 
 // ============ 管理层：汇总 ============
+// 流水趋势：31 天以内按天，再长就按月。没有单的日子也留出来，不然会看错节奏。
+function trendBuckets(list) {
+  if (!list.length) return [];
+  const dates = list.map((o) => o.date).sort();
+  const [f, t] = rangeDates();
+  const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const pad = (n) => String(n).padStart(2, '0');
+  const end = parse(t || dates[dates.length - 1]);
+  let d = parse(f || dates[0]);
+  const monthly = (end - d) / 86400000 > 31;
+  if (monthly) { d = parse(dates[0]); d.setDate(1); }
+  const sums = {};
+  list.forEach((o) => { const k = monthly ? o.date.slice(0, 7) : o.date; sums[k] = (sums[k] || 0) + o.total; });
+  const out = [];
+  while (d <= end) {
+    const month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    const key = monthly ? month : `${month}-${pad(d.getDate())}`;
+    out.push({ key, label: monthly ? key.slice(2) : key.slice(5), total: round2(sums[key] || 0) });
+    if (monthly) d.setMonth(d.getMonth() + 1); else d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+
+function trendHtml(list) {
+  const data = trendBuckets(list);
+  if (data.length < 2) return ''; // 只有一天时，上面的总数已经说清楚了
+  const max = Math.max(...data.map((x) => x.total));
+  if (max <= 0) return '';
+  const every = Math.ceil(data.length / 8); // 日期太密会叠在一起，隔几个标一个
+  const peak = data.findIndex((x) => x.total === max);
+  return `<h3>流水趋势</h3>
+      <div class="trend" role="group" aria-label="流水趋势，具体数字见下面的按日期表格">
+        ${data.map((x, i) => `<div class="trend-col" tabindex="0" title="${x.key}：${money(x.total)}" aria-label="${x.key} ${money(x.total)}">
+          <div class="trend-plot">${i === peak ? `<small>${money(x.total)}</small>` : ''}<div class="trend-bar" style="height:${Math.max(0, x.total) / max * 100}px"></div></div>
+          <small class="muted">${i % every === 0 ? x.label : '&nbsp;'}</small></div>`).join('')}
+      </div>`;
+}
+
 // 每个老板的合计，消费多的排前面
 function groupByBoss(list) {
   const by = {};
@@ -444,6 +482,7 @@ function viewSummary() {
         <div><small>陪玩收入</small><b>${money(all.comp)}</b></div>
       </div>
       ${pending ? `<p class="hint">另有 ${pending} 张待确认的单没算进来。</p>` : ''}
+      ${trendHtml(list)}
       <h3>按陪玩</h3>
       <div class="scroll"><table>
         <tr><th>陪玩</th><th>等级</th><th>单数</th><th>流水</th><th>俱乐部</th><th>陪玩收入</th><th>未结工资</th><th></th></tr>

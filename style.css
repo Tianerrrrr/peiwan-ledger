@@ -102,6 +102,12 @@ label.check input { width: auto; }
 .stats b, .balance b { font-size: 20px; }
 .neg b { color: var(--danger); }
 
+.trend { display: flex; gap: 2px; overflow-x: auto; margin-bottom: 14px; }
+.trend-col { flex: 1 0 8px; min-width: 0; text-align: center; border-radius: 6px; }
+.trend-col:hover, .trend-col:focus { background: var(--pink-soft); outline: none; }
+.trend-plot { height: 126px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--line); }
+.trend-bar { width: 100%; max-width: 24px; background: var(--pink-dark); border-radius: 4px 4px 0 0; }
+.trend-col small { font-size: 11px; white-space: nowrap; display: flex; justify-content: center; width: 0; margin: 0 auto; }
 .scroll { overflow-x: auto; }
 /* 价目表：每个分区自己滚动，表头固定在上面 */
 .zone-scroll { max-height: min(45vh, 380px); overflow: auto; padding-right: 6px; }
