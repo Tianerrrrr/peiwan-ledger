@@ -640,6 +640,36 @@ function validCommission(v) {
   return false;
 }
 
+// 导入前检查备份：有问题就报错，现有数据不动。
+// 编号、日期和数字会直接写进页面，所以格式也要查，防止被人改过的文件混进代码。
+function checkBackup(s) {
+  const fail = (m) => { throw new Error(m); };
+  const isId = (v) => typeof v === 'string' && /^[\w-]+$/.test(v);
+  const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const optNum = (v) => v === undefined || v === null || isNum(v);
+  if (!s || typeof s !== 'object' || Array.isArray(s)) fail('格式不对');
+  if (!s.settings || !isNum(s.settings.defaultCommission)) fail('缺少设置');
+  const names = { tiers: '等级', services: '价目表', companions: '陪玩', bosses: '老板', orders: '账单', recharges: '充值记录', gifts: '赠送权益' };
+  s.recharges = s.recharges ?? [];
+  s.gifts = s.gifts ?? [];
+  Object.entries(names).forEach(([k, n]) => {
+    if (!Array.isArray(s[k])) fail(`缺少${n}`);
+    if (!s[k].every((x) => x && isId(x.id))) fail(`${n}里有编号不对的数据`);
+  });
+  s.companions.forEach((c) => {
+    c.overrides = c.overrides ?? {};
+    if (!optNum(c.commission) || !Object.values(c.overrides).every(optNum)) fail('陪玩的抽成或专属价不是数字');
+  });
+  if (!s.bosses.every((b) => optNum(b.discount))) fail('老板的折扣不是数字');
+  if (!s.recharges.every((x) => isNum(x.amount) && isDate(x.date))) fail('充值记录的金额或日期不对');
+  s.orders.forEach((o) => {
+    if (!isDate(o.date)) fail('有账单的日期不对');
+    if (!['total', 'clubIncome', 'companionIncome', 'commissionRate'].every((k) => isNum(o[k])) || ![o.adjust, o.original, o.discount].every(optNum)) fail('有账单的金额不对');
+    if (!Array.isArray(o.items) || !o.items.every((i) => i && isId(i.serviceId) && isNum(i.qty) && optNum(i.unitPrice))) fail('有账单的项目不对');
+  });
+}
+
 // ============ 点击/输入的处理 ============
 const App = {
   login(role, id) { user = { role, id }; Store.saveUser(user); ui.tab = null; ui.draft = null; render(); },
@@ -784,9 +814,9 @@ const App = {
     file.text().then((t) => {
       try {
         const s = JSON.parse(t);
-        if (!s.orders || !s.services) throw new Error('格式不对');
+        checkBackup(s);
         if (!confirm('导入会覆盖现在的全部数据，确定吗？')) return;
-        state = s; save(); render(); toast('已导入');
+        state = s; ui.draft = null; save(); render(); toast('已导入');
       } catch (e) { alert('这个文件不是记账备份：' + e.message); }
     });
   },

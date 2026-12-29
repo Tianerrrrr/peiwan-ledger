@@ -76,6 +76,26 @@ test('抽成只能填 0 到 100', () => {
   eq(companion('c1').commission, 0);
 });
 
+test('导入前拦下有问题的备份', () => {
+  const copy = () => JSON.parse(JSON.stringify(state));
+  const rejected = (change) => { const s = copy(); change(s); try { checkBackup(s); return false; } catch (e) { return true; } };
+  checkBackup(copy());
+  eq([
+    rejected((s) => { delete s.companions; }),
+    rejected((s) => { s.orders[0].total = '100'; }),
+    rejected((s) => { s.orders[0].date = '<b>'; }),
+    rejected((s) => { s.bosses[0].id = "x');alert(1);('"; }),
+    rejected((s) => { s.companions[0].commission = '"><img>'; }),
+  ], [true, true, true, true, true]);
+});
+test('没有折扣和原价的旧备份还能导入', () => {
+  const s = JSON.parse(JSON.stringify(state));
+  s.orders.forEach((o) => { delete o.discount; delete o.original; });
+  delete s.gifts;
+  checkBackup(s);
+  eq(s.gifts, []);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
