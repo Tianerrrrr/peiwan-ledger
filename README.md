@@ -4,6 +4,11 @@
 
 **English:** A bookkeeping web app for a gaming companion club. It prices orders by companion tier, splits income between the club and the companion, and tracks prepaid customer balances and payouts, with separate views for admins, companions and customers. Plain HTML, CSS and JavaScript with no build step or dependencies; data stays in the browser. The interface is in Chinese. This is a trial version without passwords.
 
+## 截图
+图里都是示例数据。
+
+<img src="docs/summary.jpg" alt="电脑上的汇总页：流水趋势和每个陪玩的未结工资" width="560"> <img src="docs/orders-mobile.jpg" alt="手机上的账单页：筛选、搜索和导出" width="200">
+
 ## 文件说明
 - `index.html`：页面入口
 - `style.css`：样式（粉色主题）
