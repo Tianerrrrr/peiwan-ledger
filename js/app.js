@@ -161,9 +161,13 @@ function render() {
     </header>
     <nav class="tabs">${tabs.map(([k, n]) => `<button class="${ui.tab === k ? 'on' : ''}" onclick="App.tab('${k}')">${n}</button>`).join('')}</nav>
     <main>${views[ui.tab]()}</main>
+    ${user.role === 'admin' && backupOverdue() ? `<p class="notice">${state.settings.lastBackup ? `上次备份是 ${esc(state.settings.lastBackup)}，` : '还没有备份过，'}数据只在这个浏览器里，清掉就没了。<button class="link" onclick="App.exportData()">现在备份</button></p>` : ''}
     <footer class="foot">试用版：数据只保存在这台设备的这个浏览器里</footer>`;
   document.querySelectorAll('.zone-scroll').forEach((el) => { [el.scrollTop, el.scrollLeft] = zonePos[el.dataset.zone] || [0, 0]; });
 }
+
+// 超过 7 天没导出备份就提醒
+const backupOverdue = () => state.orders.length > 0 && (state.settings.lastBackup || '') < today(-7);
 
 // ============ 登录 / 切换身份 ============
 function viewLogin() {
@@ -901,7 +905,9 @@ const App = {
     state.settings[k] = v; save(); render();
   },
   exportData() {
+    state.settings.lastBackup = today(); save();
     download(`记账备份-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
+    render(); toast('已导出备份');
   },
   importData(file) {
     if (!file) return;

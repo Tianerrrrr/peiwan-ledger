@@ -165,6 +165,11 @@ test('名字不能清空，重名要先确认', () => {
   eq(boss('b1').name, '王老板');
 });
 
+test('超过 7 天没备份才提醒', () => {
+  const at = (d) => { state.settings.lastBackup = d; return backupOverdue(); };
+  eq([at(undefined), at(today(-8)), at(today(-7)), at(today())], [true, true, false, false]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
