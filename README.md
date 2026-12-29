@@ -2,6 +2,8 @@
 
 纯网页，不用安装任何东西。以后可以直接放到 GitHub Pages（`xxx.github.io`）上一直运行。
 
+**English:** A bookkeeping web app for a gaming companion club. It prices orders by companion tier, splits income between the club and the companion, and tracks prepaid customer balances and payouts, with separate views for admins, companions and customers. Plain HTML, CSS and JavaScript with no build step or dependencies; data stays in the browser. The interface is in Chinese. This is a trial version without passwords.
+
 ## 文件说明
 - `index.html`：页面入口
 - `style.css`：样式（粉色主题）
