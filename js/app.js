@@ -4,7 +4,7 @@
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const money = (n) => '¥' + round2(n).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+const money = (n) => (round2(n) < 0 ? '-' : '') + '¥' + Math.abs(round2(n)).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 const uid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const num = (v) => (v === '' || v === null || v === undefined || isNaN(Number(v)) ? null : Number(v));
 

@@ -64,6 +64,10 @@ test('管理层每个页面都能打开', () => {
   tabsFor('admin').forEach(([k]) => { App.tab(k); if (!$('main').textContent.trim()) throw new Error(k + ' 是空的'); });
 });
 
+test('负数金额的负号写在 ¥ 前面', () => {
+  eq([money(-5), money(0), money(1234.5)], ['-¥5', '¥0', '¥1,234.5']);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
