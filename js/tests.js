@@ -237,6 +237,19 @@ test('正在改的单在同一页结了工资或删掉后，不能再保存', ()
   eq(ui.draft.editingId, null);
 });
 
+test('价目表不收负数价格和空名字，价格可以空着', () => {
+  const s = service('s_yyt'), before = [s.name, s.price];
+  App.svcSet('s_yyt', 'price', '-5');
+  App.svcSet('s_yyt', 'name', '  ');
+  App.svcTierPrice('s_pw_ju', 't_jishu', '-1');
+  App.compOverride('c1', 's_pw_ju', '-1');
+  App.tierRename('t_jishu', '');
+  eq([s.name, s.price, alerts.length, tierName('t_jishu') !== ''], [...before, 5, true]);
+  eq(computeOrder(draftFor('c1', '', [['s_pw_ju', 1]])).total, 20);
+  App.svcSet('s_yyt', 'price', '');
+  eq(s.price, null);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

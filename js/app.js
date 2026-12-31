@@ -774,6 +774,19 @@ function validCommission(v) {
   return false;
 }
 
+// 价格可以空着（没定价），但不能是负数；要优惠就在录单时填「调整金额」
+function validPrice(v) {
+  if (!(num(v) < 0)) return true;
+  alert('价格不能是负数。要优惠的话，录单时填「调整金额」'); render();
+  return false;
+}
+// 项目名、单位、等级名不能清空，不然录单时认不出来
+function filled(v) {
+  if (v.trim()) return true;
+  alert('这里不能空着'); render();
+  return false;
+}
+
 // 导入前检查备份：有问题就报错，现有数据不动。
 // 编号、日期和数字会直接写进页面，所以格式也要查，防止被人改过的文件混进代码。
 function checkBackup(s) {
@@ -921,6 +934,7 @@ const App = {
     c[k] = v; save(); render();
   },
   compOverride(id, sid, v) {
+    if (!validPrice(v)) return;
     const c = companion(id);
     if (num(v) === null) delete c.overrides[sid]; else c.overrides[sid] = num(v);
     save();
@@ -958,8 +972,11 @@ const App = {
   delGift(id) { if (!confirm('删掉这项权益？')) return; state.gifts = state.gifts.filter((g) => g.id !== id); save(); render(); },
 
   // 价目表
-  svcSet(id, k, v) { const s = service(id); s[k] = k === 'price' ? num(v) : v; save(); },
-  svcTierPrice(id, tid, v) { const s = service(id); s.prices = s.prices || {}; if (num(v) === null) delete s.prices[tid]; else s.prices[tid] = num(v); save(); },
+  svcSet(id, k, v) {
+    if (k === 'price' ? !validPrice(v) : k !== 'note' && !filled(v)) return;
+    service(id)[k] = k === 'price' ? num(v) : k === 'note' ? v : v.trim(); save();
+  },
+  svcTierPrice(id, tid, v) { if (!validPrice(v)) return; const s = service(id); s.prices = s.prices || {}; if (num(v) === null) delete s.prices[tid]; else s.prices[tid] = num(v); save(); },
   svcDelete(id) { if (!confirm('删掉这个项目？已经记下的单不受影响。')) return; state.services = state.services.filter((s) => s.id !== id); save(); render(); },
   svcAdd() {
     const name = $('#nsName').value.trim(), unit = $('#nsUnit').value.trim();
@@ -968,7 +985,7 @@ const App = {
     state.services.push({ id: uid('s'), zone: $('#nsZone').value, name, unit, mode, ...(mode === 'tier' ? { prices: {}, note: '' } : { price: null }) });
     save(); render(); toast('已新增，请在上面的表里填价格');
   },
-  tierRename(id, v) { state.tiers.find((t) => t.id === id).name = v; save(); render(); },
+  tierRename(id, v) { if (!filled(v)) return; state.tiers.find((t) => t.id === id).name = v.trim(); save(); render(); },
   tierAdd() { const n = $('#newTier').value.trim(); if (!n) return; state.tiers.push({ id: uid('t'), name: n }); save(); render(); },
   tierDelete(id) { if (!confirm('删掉这个等级？它的价格也会一起删掉。')) return; state.tiers = state.tiers.filter((t) => t.id !== id); save(); render(); },
 
