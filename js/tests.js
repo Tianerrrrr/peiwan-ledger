@@ -256,6 +256,23 @@ test('自选日期填反了也能查到', () => {
   eq(rangeDates(), [today(-3), today(-1)]);
 });
 
+test('删掉的单、充值和权益可以撤销，余额也跟着恢复', () => {
+  const undo = () => document.querySelector('.toast.undo button').click();
+  const o = findOrder('c1', 'b1'), before = JSON.stringify(o), bal = bossBalance('b1').balance;
+  App.deleteOrder(o.id);
+  eq(bossBalance('b1').balance, round2(bal + o.total));
+  undo();
+  eq([JSON.stringify(findOrder('c1', 'b1')), bossBalance('b1').balance], [before, bal]);
+  App.delRecharge('r1'); undo();
+  App.delGift('g1'); undo();
+  eq([bossBalance('b1').balance, state.gifts.length], [bal, 2]);
+});
+test('清空账目后不能再撤销之前的删除', () => {
+  App.delRecharge('r1');
+  App.clearLedger();
+  eq([document.querySelectorAll('.toast.undo').length, state.recharges.length], [0, 0]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

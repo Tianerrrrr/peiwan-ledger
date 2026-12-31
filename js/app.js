@@ -897,8 +897,8 @@ const App = {
   },
   deleteOrder(id) {
     if (settledBlocked(id)) return;
-    if (!confirm('确定删掉这张单吗？删了就找不回来了。')) return;
-    state.orders = state.orders.filter((o) => o.id !== id); save(); render();
+    if (!confirm('确定删掉这张单吗？')) return;
+    removeWithUndo('orders', id, '已删掉这张单');
   },
   editOrder(id) {
     if (settledBlocked(id)) return;
@@ -961,7 +961,7 @@ const App = {
     state.recharges.push({ id: uid('r'), bossId: bid, amount: amt, date: $('#rDate_' + bid).value || today(), note: $('#rNote_' + bid).value.trim() });
     save(); render(); toast('已记充值');
   },
-  delRecharge(id) { if (!confirm('删掉这条充值记录？')) return; state.recharges = state.recharges.filter((r) => r.id !== id); save(); render(); },
+  delRecharge(id) { if (confirm('删掉这条充值记录？')) removeWithUndo('recharges', id, '已删掉充值记录'); },
   addGift(bid) {
     const name = $('#gName_' + bid).value.trim();
     if (!name) return alert('请填权益名称');
@@ -969,7 +969,7 @@ const App = {
     save(); render();
   },
   giftUsed(id, v) { state.gifts.find((g) => g.id === id).used = v; save(); },
-  delGift(id) { if (!confirm('删掉这项权益？')) return; state.gifts = state.gifts.filter((g) => g.id !== id); save(); render(); },
+  delGift(id) { if (confirm('删掉这项权益？')) removeWithUndo('gifts', id, '已删掉这项权益'); },
 
   // 价目表
   svcSet(id, k, v) {
@@ -1013,16 +1013,16 @@ const App = {
         checkBackup(s);
       } catch (e) { alert('这个文件不是记账备份：' + e.message); return; }
       if (!confirm('导入会覆盖现在的全部数据，确定吗？')) return;
-      state = s; ui.draft = null; save(); render(); toast('已导入');
+      state = s; ui.draft = null; dropUndo(); save(); render(); toast('已导入');
     });
   },
   clearLedger() {
     if (!confirm('清空所有单子、充值和赠送权益？价目表和人员会保留。')) return;
-    state.orders = []; state.recharges = []; state.gifts = []; save(); render(); toast('已清空');
+    state.orders = []; state.recharges = []; state.gifts = []; dropUndo(); save(); render(); toast('已清空');
   },
   resetAll() {
     if (!confirm('全部恢复成示例数据？你改过的价目表、人员、账目都会没了。')) return;
-    state = makeDefaultState(); seedOrders(); save(); user = { role: 'admin' }; Store.saveUser(user); ui.draft = null; render();
+    state = makeDefaultState(); seedOrders(); dropUndo(); save(); user = { role: 'admin' }; Store.saveUser(user); ui.draft = null; render();
   },
 };
 
@@ -1033,6 +1033,28 @@ function download(name, text, type) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000); // 等浏览器存完再释放
+}
+
+// 删掉单子、充值或权益后，10 秒内可以点「撤销」原样放回去
+function dropUndo() { document.querySelectorAll('.toast.undo').forEach((el) => el.remove()); }
+function removeWithUndo(key, id, msg) {
+  const item = state[key].find((x) => x.id === id);
+  if (!item) return;
+  state[key] = state[key].filter((x) => x.id !== id);
+  save(); render(); dropUndo();
+  const t = document.createElement('div');
+  t.className = 'toast undo';
+  t.setAttribute('role', 'status');
+  t.innerHTML = `${esc(msg)} <button class="link">撤销</button>`;
+  t.querySelector('button').onclick = () => {
+    t.remove();
+    // 这期间老板可能也被删了，放回去就成了没人认领的记录
+    if (item.bossId && !boss(item.bossId)) return alert('这位老板已经删掉了，没法撤销');
+    if (!state[key].some((x) => x.id === id)) state[key].push(item);
+    save(); render(); toast('已撤销，恢复原样');
+  };
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 10000);
 }
 
 function toast(msg) {

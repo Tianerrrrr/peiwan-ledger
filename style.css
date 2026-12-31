@@ -136,6 +136,9 @@ table.price td { padding: 4px; }
 
 .toast { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); background: rgba(61, 43, 51, .92); color: #fff; padding: 10px 18px; border-radius: 999px; z-index: 99; }
 
+.toast.undo { bottom: 84px; white-space: nowrap; }
+.toast.undo .link { color: #ffc2d6; margin-left: 10px; padding: 4px; }
+
 /* 手机：筛选和短输入框两个一排；字号 16px 以上，iPhone 点输入框时才不会自动放大页面 */
 @media (max-width: 560px) {
   .grid3, .grid4 { grid-template-columns: 1fr 1fr; }
