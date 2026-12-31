@@ -328,6 +328,7 @@ function viewEntry() {
 
       <div class="row">
         <button class="btn" onclick="App.submitOrder()">${d.editingId ? '保存修改' : isAdmin ? '记下这笔单' : '提交给管理层确认'}</button>
+        ${isAdmin && (state.orders.find((x) => x.id === d.editingId) || {}).status === 'pending' ? '<button class="btn" onclick="App.submitOrder(true)">保存并确认</button>' : ''}
         ${d.editingId ? '<button class="btn ghost" onclick="App.cancelEdit()">取消修改</button>' : ''}
       </div>
     </section>`;
@@ -978,7 +979,7 @@ const App = {
   addItem() { ui.draft.items.push({ serviceId: '', qty: 1 }); render(); },
   removeItem(i) { ui.draft.items.splice(i, 1); if (!ui.draft.items.length) ui.draft.items.push({ serviceId: '', qty: 1 }); render(); },
   cancelEdit() { ui.draft = newDraft(); ui.tab = 'orders'; render(); },
-  submitOrder() {
+  submitOrder(andConfirm = false) { // andConfirm：管理层改完待确认的单，顺手确认
     const d = ui.draft;
     if (!d.companionId) return alert('请选择陪玩');
     const items = d.items.filter((i) => i.serviceId);
@@ -993,12 +994,13 @@ const App = {
       const changes = orderChanges(old, base);
       if (changes.length) old.history = [...(old.history || []), { at: Date.now(), by: user.role, changes }];
       Object.assign(old, base);
+      if (andConfirm && user.role === 'admin') old.status = 'confirmed';
     } else {
       state.orders.push({ id: uid('o'), status: user.role === 'admin' ? 'confirmed' : 'pending',
         createdBy: user.role, createdAt: Date.now(), ...base });
     }
     save();
-    const msg = d.editingId ? '已保存修改' : user.role === 'admin' ? `已记下：${money(o.total)}` : `已提交，等管理层确认：${money(o.total)}`;
+    const msg = d.editingId ? (andConfirm ? '已保存并确认' : '已保存修改') : user.role === 'admin' ? `已记下：${money(o.total)}` : `已提交，等管理层确认：${money(o.total)}`;
     const keep = d.editingId ? null : { companionId: d.companionId, bossId: d.bossId, date: d.date };
     ui.draft = newDraft();
     if (keep) Object.assign(ui.draft, keep); // 连续录单时保留陪玩/老板/日期

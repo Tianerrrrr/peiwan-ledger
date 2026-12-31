@@ -457,6 +457,23 @@ test('改单会留下修改记录，只有管理层看得到，没改动就不�
   checkBackup(JSON.parse(JSON.stringify(state)));
 });
 
+test('管理层改待确认的单可以直接保存并确认，陪玩不行', () => {
+  const p = state.orders.find((o) => o.status === 'pending');
+  user = { role: 'companion', id: p.companionId };
+  App.editOrder(p.id);
+  const compSees = $('#app').innerHTML.includes('保存并确认');
+  App.submitOrder(true);
+  eq([compSees, p.status], [false, 'pending']);
+  user = { role: 'admin' };
+  App.editOrder(p.id);
+  const adminSees = $('#app').innerHTML.includes('保存并确认');
+  ui.draft.items[0].qty = 1;
+  App.submitOrder(true);
+  eq([adminSees, p.status, p.total], [true, 'confirmed', 35]);
+  App.editOrder(p.id);
+  eq($('#app').innerHTML.includes('保存并确认'), false);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
