@@ -759,7 +759,8 @@ function viewMine() {
 function viewBoss() {
   const b = boss(user.id);
   const bal = bossBalance(b.id);
-  const orders = sortOrders(state.orders.filter((o) => o.bossId === b.id));
+  // 老板只看管理层确认过的单：待确认的可能报错了，删掉的也不给看，改过的单只有改完的样子
+  const orders = sortOrders(state.orders.filter((o) => o.bossId === b.id && o.status === 'confirmed'));
   const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
   const gs = state.gifts.filter((g) => g.bossId === b.id);
   return `
@@ -769,7 +770,7 @@ function viewBoss() {
         <div class="${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b></div>
         <div><small>累计充值</small><b>${money(bal.rech)}</b></div>
         <div><small>累计消费</small><b>${money(bal.spent)}</b></div>
-        <div><small>下单数</small><b>${orders.filter((o) => o.status === 'confirmed').length}</b></div>
+        <div><small>下单数</small><b>${orders.length}</b></div>
       </div>
     </section>
     <section class="card">
@@ -852,8 +853,9 @@ function nameOk(list, name, exceptId) {
 
 // ============ 点击/输入的处理 ============
 const App = {
-  login(role, id) { user = { role, id }; Store.saveUser(user); ui.tab = null; ui.draft = null; render(); },
-  logout() { user = null; Store.saveUser(null); render(); },
+  // 换身份时收掉「撤销」提示，不让老板看到管理层刚删了什么
+  login(role, id) { dropUndo(); user = { role, id }; Store.saveUser(user); ui.tab = null; ui.draft = null; render(); },
+  logout() { dropUndo(); user = null; Store.saveUser(null); render(); },
   tab(k) { ui.tab = k; render(); window.scrollTo(0, 0); },
   range(k) { ui.range = k; if (k === 'custom' && !ui.from) { ui.from = today(-7); ui.to = today(); } render(); },
   setFrom(v) { ui.from = v; render(); },

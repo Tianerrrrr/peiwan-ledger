@@ -298,6 +298,30 @@ test('彻底删除后不再保留；没有「已删除的单」的旧备份还�
   eq(msg, '已删除的单里有编号不对的数据');
 });
 
+test('老板只看得到确认过的单，看不到待确认和已删除的，改过的只显示改完的', () => {
+  const pending = state.orders.find((o) => o.status === 'pending' && o.bossId === 'b1');
+  pending.note = '待确认的单';
+  const [gone, fixed] = state.orders.filter((o) => o.bossId === 'b1' && o.status === 'confirmed');
+  gone.note = '报错的单';
+  fixed.note = '改之前';
+  App.deleteOrder(gone.id);
+  App.editOrder(fixed.id);
+  ui.draft.note = '改好了';
+  App.submitOrder();
+  const seen = () => { user = { role: 'boss', id: 'b1' }; const html = viewBoss(); user = { role: 'admin' }; return ['待确认的单', '报错的单', '改之前', '改好了'].map((t) => html.includes(t)); };
+  eq(seen(), [false, false, false, true]);
+  App.confirmOrder(pending.id);
+  eq(seen(), [true, false, false, true]);
+});
+
+test('换身份后，管理层的「撤销」提示不会留给别人', () => {
+  App.deleteOrder(findOrder('c1', 'b1').id);
+  App.logout();
+  const left = document.querySelectorAll('.toast.undo').length;
+  App.login('admin');
+  eq(left, 0);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
