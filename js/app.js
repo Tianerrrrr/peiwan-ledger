@@ -25,7 +25,18 @@ const service = (id) => state.services.find((s) => s.id === id);
 const bossName = (id) => (id ? (boss(id) || {}).name || '（已删）' : '未登记老板');
 const compName = (id) => (companion(id) || {}).name || '（已删）';
 
-function save() { Store.save(state); }
+// 没存进去（多半是浏览器空间满了）时要说清楚，并退回到上次存好的数据；
+// 接着抛出错误，让后面的「已记下」不会出现，录单页填的内容也还在。
+function save() {
+  try {
+    Store.save(state);
+  } catch (e) {
+    const last = Store.load();
+    if (last) { state = last; render(); }
+    alert('没有保存成功，可能是浏览器的存储空间满了。刚才的改动没有记下，请先到「设置」里导出备份。');
+    throw e;
+  }
+}
 
 // ============ 价格计算 ============
 // 某个陪玩做某个项目的单价：先看这个陪玩有没有专属价，没有就按他的等级查价目表。
@@ -965,8 +976,9 @@ const App = {
     state.settings[k] = v; save(); render();
   },
   exportData() {
-    state.settings.lastBackup = today(); save();
-    download(`记账备份-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
+    state.settings.lastBackup = today();
+    download(`记账备份-${today()}.json`, JSON.stringify(state, null, 2), 'application/json'); // 先下载再存：空间满了也能备份
+    save();
     render(); toast('已导出备份');
   },
   exportDamaged() {
@@ -975,12 +987,13 @@ const App = {
   importData(file) {
     if (!file) return;
     file.text().then((t) => {
+      let s;
       try {
-        const s = JSON.parse(t);
+        s = JSON.parse(t);
         checkBackup(s);
-        if (!confirm('导入会覆盖现在的全部数据，确定吗？')) return;
-        state = s; ui.draft = null; save(); render(); toast('已导入');
-      } catch (e) { alert('这个文件不是记账备份：' + e.message); }
+      } catch (e) { alert('这个文件不是记账备份：' + e.message); return; }
+      if (!confirm('导入会覆盖现在的全部数据，确定吗？')) return;
+      state = s; ui.draft = null; save(); render(); toast('已导入');
     });
   },
   clearLedger() {

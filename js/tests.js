@@ -214,6 +214,16 @@ test('数据损坏时原始内容会留一份，不会被盖掉', () => {
   eq([loaded, kept], [null, [bad]]);
 });
 
+test('没存进去时会提示并退回，填好的单还在', () => {
+  save();
+  const n = state.orders.length, real = Store.save;
+  ui.draft = { ...newDraft(), companionId: 'c1', note: '要留着', items: [{ serviceId: 's_pw_ju', qty: 1 }] };
+  Store.save = () => { throw new Error('空间满了'); };
+  let threw = false;
+  try { App.submitOrder(); } catch (e) { threw = true; } finally { Store.save = real; }
+  eq([threw, alerts.length, state.orders.length, ui.draft.note], [true, 1, n, '要留着']);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
