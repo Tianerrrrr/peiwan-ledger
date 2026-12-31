@@ -335,6 +335,18 @@ test('老板页的余额连刚报的单一起算，管理层的余额仍然只�
   eq(bossBalance('b1', true).balance, admin);
 });
 
+test('别的标签页存了数据时，这边没保存的充值金额和光标还在', () => {
+  save();
+  App.tab('bosses');
+  $('#rAmt_b1').value = '888';
+  $('#rNote_b1').value = '还没点保存';
+  const other = JSON.parse(JSON.stringify(state));
+  other.recharges.push({ id: 'r_other', bossId: 'b1', amount: 5, date: today(), note: '' });
+  localStorage.setItem(Store.KEY, JSON.stringify(other));
+  syncFromStore();
+  eq([state.recharges.length, $('#rAmt_b1').value, $('#rNote_b1').value, $('#rAmt_b2').value], [3, '888', '还没点保存', '']);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

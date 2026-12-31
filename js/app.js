@@ -135,7 +135,26 @@ function syncFromStore() {
   if (!fresh) return;
   state = fresh;
   if (user && !validUser(user)) user = null;
-  render();
+  keepTyping(render);
+}
+
+// 自动同步会重画页面：把还没点保存的内容（充值金额、新名字等）和光标放回原处
+function keepTyping(redraw) {
+  const keyOf = (el) => el.id || el.getAttribute('oninput');
+  const fields = () => [...document.querySelectorAll('#app input, #app select')];
+  const typed = new Map(fields().filter((el) => el.id && el.type !== 'file').map((el) => [el.id, el.value]));
+  const active = document.activeElement;
+  const focus = active && active.matches('#app input') ? keyOf(active) : null;
+  const pos = focus ? active.selectionStart : null; // 数字框没有光标位置，会是 null
+  redraw();
+  fields().forEach((el) => {
+    const v = typed.get(el.id);
+    if (v !== undefined && (el.tagName !== 'SELECT' || [...el.options].some((o) => o.value === v))) el.value = v;
+  });
+  const back = focus && fields().find((el) => keyOf(el) === focus);
+  if (!back) return;
+  back.focus({ preventScroll: true });
+  if (pos !== null) back.setSelectionRange(pos, pos);
 }
 
 // 正在改的单被删掉或结了工资（在这一页或别的标签页），就不能再接着改
