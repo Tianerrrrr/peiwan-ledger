@@ -322,6 +322,19 @@ test('换身份后，管理层的「撤销」提示不会留给别人', () => {
   eq(left, 0);
 });
 
+test('老板页的余额连刚报的单一起算，管理层的余额仍然只算确认过的', () => {
+  const p = state.orders.find((o) => o.status === 'pending' && o.bossId === 'b1');
+  const admin = bossBalance('b1').balance;
+  eq(bossBalance('b1', true).balance, round2(admin - p.total));
+  user = { role: 'boss', id: 'b1' };
+  eq(viewBoss().includes(money(admin - p.total)), true);
+  user = { role: 'admin' };
+  App.confirmOrder(p.id);
+  eq(bossBalance('b1').balance, bossBalance('b1', true).balance);
+  App.deleteOrder(p.id);
+  eq(bossBalance('b1', true).balance, admin);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

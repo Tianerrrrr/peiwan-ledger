@@ -596,16 +596,17 @@ function viewCompanions() {
 }
 
 // ============ 管理层：老板 ============
-function bossBalance(id) {
+// 默认只算确认过的单。老板自己的页面连刚报的单一起算（withPending），这样列出来的单和余额对得上
+function bossBalance(id, withPending = false) {
   const rech = state.recharges.filter((r) => r.bossId === id).reduce((s, r) => s + r.amount, 0);
-  const spent = state.orders.filter((o) => o.bossId === id && o.status === 'confirmed').reduce((s, o) => s + o.total, 0);
+  const spent = state.orders.filter((o) => o.bossId === id && (withPending || o.status === 'confirmed')).reduce((s, o) => s + o.total, 0);
   return { rech: round2(rech), spent: round2(spent), balance: round2(rech - spent) };
 }
 
 // 余额提醒线。没充过值的老板是单次付款，不提醒。
 const lowBalanceLine = () => num(state.settings.lowBalance) ?? 100;
-function isLowBalance(id) {
-  const b = bossBalance(id);
+function isLowBalance(id, withPending = false) {
+  const b = bossBalance(id, withPending);
   return b.rech > 0 && b.balance < lowBalanceLine();
 }
 
@@ -622,7 +623,7 @@ function viewBosses() {
       </div>
     </section>
     ${state.bosses.map((b) => {
-      const bal = bossBalance(b.id);
+      const bal = bossBalance(b.id), shown = bossBalance(b.id, true);
       const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
       const gs = state.gifts.filter((g) => g.bossId === b.id);
       return `<section class="card">
@@ -630,7 +631,7 @@ function viewBosses() {
           <label>名字<input value="${esc(b.name)}" onchange="App.bossSet('${b.id}','name',this.value)"></label>
           <label>备注<input value="${esc(b.note)}" onchange="App.bossSet('${b.id}','note',this.value)"></label>
           <label>折扣（95 = 95折，空着 = 不打折）<input type="number" min="1" max="100" step="0.5" value="${b.discount ?? ''}" placeholder="100" onchange="App.bossSet('${b.id}','discount',this.value)"></label>
-          <div class="balance ${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b><small>充值 ${money(bal.rech)} · 消费 ${money(bal.spent)}</small></div>
+          <div class="balance ${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b><small>充值 ${money(bal.rech)} · 消费 ${money(bal.spent)}</small>${shown.spent !== bal.spent ? `<small>待确认 ${money(shown.spent - bal.spent)}，老板看到的余额是 ${money(shown.balance)}</small>` : ''}</div>
         </div>
         <h3>充值</h3>
         <div class="grid4">
@@ -758,19 +759,19 @@ function viewMine() {
 // ============ 老板：我的账 ============
 function viewBoss() {
   const b = boss(user.id);
-  const bal = bossBalance(b.id);
-  // 陪玩一报单老板就能看到（不显示是否确认，确认后才扣余额）；删掉的不给看，改过的单只有改完的样子
+  const bal = bossBalance(b.id, true);
+  // 陪玩一报单，老板就能看到并算进余额，不显示是否确认；删掉的不给看，改过的单只有改完的样子
   const orders = sortOrders(state.orders.filter((o) => o.bossId === b.id));
   const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
   const gs = state.gifts.filter((g) => g.bossId === b.id);
   return `
-    ${isLowBalance(b.id) ? '<p class="notice">余额不多了，需要的话请联系管理层充值。</p>' : ''}
+    ${isLowBalance(b.id, true) ? '<p class="notice">余额不多了，需要的话请联系管理层充值。</p>' : ''}
     <section class="card">
       <div class="stats">
         <div class="${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b></div>
         <div><small>累计充值</small><b>${money(bal.rech)}</b></div>
         <div><small>累计消费</small><b>${money(bal.spent)}</b></div>
-        <div><small>下单数</small><b>${orders.filter((o) => o.status === 'confirmed').length}</b></div>
+        <div><small>下单数</small><b>${orders.length}</b></div>
       </div>
     </section>
     <section class="card">
