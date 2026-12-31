@@ -103,7 +103,7 @@ function rangeDates() {
     case 'week': return [weekStart(), today()];
     case 'month': return [today().slice(0, 8) + '01', today()];
     case 'all': return ['', ''];
-    default: return [ui.from, ui.to];
+    default: return ui.from && ui.to && ui.from > ui.to ? [ui.to, ui.from] : [ui.from, ui.to]; // 填反了就调过来
   }
 }
 function inRange(date) {

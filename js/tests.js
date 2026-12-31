@@ -250,6 +250,12 @@ test('价目表不收负数价格和空名字，价格可以空着', () => {
   eq(s.price, null);
 });
 
+test('自选日期填反了也能查到', () => {
+  Object.assign(ui, { range: 'custom', from: today(-1), to: today(-3) });
+  eq(filteredOrders().length, 3);
+  eq(rangeDates(), [today(-3), today(-1)]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
