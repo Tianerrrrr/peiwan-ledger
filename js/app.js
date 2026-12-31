@@ -651,6 +651,19 @@ function isLowBalance(id, withPending = false) {
   return b.rech > 0 && b.balance < lowBalanceLine();
 }
 
+// 发给老板的对账单：和老板自己页面上的数字一致，不含抽成、陪玩收入和确认状态
+function statementText(id) {
+  const bal = bossBalance(id, true);
+  const orders = sortOrders(state.orders.filter((o) => o.bossId === id));
+  const recent = orders.slice(0, 10);
+  return [
+    `【${state.settings.clubName}】${bossName(id)} 对账单 ${today()}`,
+    bal.rech ? `余额 ${money(bal.balance)}（充值 ${money(bal.rech)}，消费 ${money(bal.spent)}）` : `累计消费 ${money(bal.spent)}`,
+    recent.length ? `${orders.length > 10 ? '最近 10 张单' : '全部单子'}（共 ${orders.length} 张）：` : '还没有单',
+    ...recent.map((o) => `${o.date} ${compName(o.companionId)} ${o.items.map((i) => `${i.name} ${i.qty}${i.unit}`).join('、')} ${money(o.total)}`),
+  ].join('\n');
+}
+
 function viewBosses() {
   const low = state.bosses.filter((b) => isLowBalance(b.id));
   return `
@@ -692,7 +705,7 @@ function viewBosses() {
           <span>${esc(g.name)}</span><span class="muted">${esc(g.note)}</span>
           <label class="check"><input type="checkbox" ${g.used ? 'checked' : ''} onchange="App.giftUsed('${g.id}', this.checked)">已使用</label>
           <button class="x" onclick="App.delGift('${g.id}')">×</button></div>`).join('') || '<p class="muted small">还没有赠送权益</p>'}
-        <div class="row">${state.orders.some((o) => o.bossId === b.id) || rs.length ? '' : `<button class="btn sm danger" onclick="App.deleteBoss('${b.id}')">删除这个老板</button>`}</div>
+        <div class="row"><button class="btn sm ghost" onclick="App.copyStatement('${b.id}')">复制对账单</button>${state.orders.some((o) => o.bossId === b.id) || rs.length ? '' : `<button class="btn sm danger" onclick="App.deleteBoss('${b.id}')">删除这个老板</button>`}</div>
       </section>`;
     }).join('')}`;
 }
@@ -1054,6 +1067,21 @@ const App = {
     if (k === 'discount') { v = num(v); if (v !== null && (v <= 0 || v > 100)) { alert('折扣要在 1 到 100 之间，比如 95'); render(); return; } }
     boss(id)[k] = v; save();
     if (k === 'discount') { render(); toast(`已设为${discountText(discountOf(boss(id)))}，只影响以后的新单`); }
+  },
+  copyStatement(id) {
+    const text = statementText(id);
+    const done = () => toast('已复制，可以粘贴发给老板');
+    // 新办法被浏览器拦住时用老办法再试一次，还不行就弹出来手动复制
+    const fallback = () => {
+      const box = document.createElement('textarea');
+      box.value = text;
+      document.body.appendChild(box); box.select();
+      const ok = document.execCommand('copy');
+      box.remove();
+      if (ok) done(); else prompt('浏览器不让自动复制，请手动复制下面的内容：', text);
+    };
+    if (!navigator.clipboard) return fallback();
+    return navigator.clipboard.writeText(text).then(done, fallback);
   },
   deleteBoss(id) { if (hasDeletedOrders('bossId', id)) return alert('「已删除的单」里还有这位老板的单，请先恢复或彻底删除'); if (!confirm('删除这个老板？')) return; state.bosses = state.bosses.filter((b) => b.id !== id); state.gifts = state.gifts.filter((g) => g.bossId !== id); save(); render(); },
   addRecharge(bid) {

@@ -405,6 +405,14 @@ test('工资表每个陪玩一行，合计和已结未结都对得上', () => {
   eq([3, 4, 5, 6, 7].map(col), rows[4].slice(3).map(Number));
 });
 
+test('对账单和老板看到的余额一致，不带抽成和确认状态', () => {
+  const text = statementText('b1'), lines = text.split('\n');
+  eq([lines.length, lines[1]], [6, `余额 ${money(bossBalance('b1', true).balance)}（充值 ¥1,000，消费 ¥571.28）`]);
+  eq(/抽成|俱乐部|待确认|已确认|陪玩/.test(text), false);
+  state.bosses.push({ id: 'b9', name: '新老板', note: '' });
+  eq(statementText('b9').split('\n').slice(1), ['累计消费 ¥0', '还没有单']);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
