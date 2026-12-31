@@ -343,7 +343,7 @@ function refreshTotals() {
 
 // ============ 订单列表（共用） ============
 function orderCard(o, opts = {}) {
-  const st = o.status === 'pending' ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>';
+  const st = opts.showStatus === false ? '' : o.status === 'pending' ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>';
   const paid = o.settledAt && opts.showSplit !== false ? `<span class="badge">工资已结 ${esc(o.settledAt)}</span>` : '';
   const items = o.items.map((i) => `${esc(i.name)} ${i.qty}${esc(i.unit)} × ${money(i.unitPrice)}`).join('；');
   const split = opts.showSplit !== false
@@ -759,7 +759,7 @@ function viewMine() {
 function viewBoss() {
   const b = boss(user.id);
   const bal = bossBalance(b.id);
-  // 陪玩一报单老板就能看到（标着待确认，确认后才扣余额）；删掉的不给看，改过的单只有改完的样子
+  // 陪玩一报单老板就能看到（不显示是否确认，确认后才扣余额）；删掉的不给看，改过的单只有改完的样子
   const orders = sortOrders(state.orders.filter((o) => o.bossId === b.id));
   const rs = state.recharges.filter((r) => r.bossId === b.id).sort((x, y) => y.date.localeCompare(x.date));
   const gs = state.gifts.filter((g) => g.bossId === b.id);
@@ -779,7 +779,7 @@ function viewBoss() {
     </section>
     <section class="card">
       <h2>我的消费</h2>
-      ${orders.map((o) => orderCard(o, { showSplit: false })).join('') || '<p class="muted">还没有单</p>'}
+      ${orders.map((o) => orderCard(o, { showSplit: false, showStatus: false })).join('') || '<p class="muted">还没有单</p>'}
     </section>
     <section class="card">
       <h2>充值记录</h2>

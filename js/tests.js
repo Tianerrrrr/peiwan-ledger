@@ -310,6 +310,8 @@ test('老板马上能看到待确认的单，看不到已删除的，改过的�
   App.submitOrder();
   const seen = () => { user = { role: 'boss', id: 'b1' }; const html = viewBoss(); user = { role: 'admin' }; return ['待确认的单', '报错的单', '改之前', '改好了'].map((t) => html.includes(t)); };
   eq(seen(), [true, false, false, true]);
+  user = { role: 'boss', id: 'b1' };
+  eq(/badge pending|已确认/.test(viewBoss()), false);
 });
 
 test('换身份后，管理层的「撤销」提示不会留给别人', () => {
