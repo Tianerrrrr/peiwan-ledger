@@ -347,6 +347,14 @@ test('别的标签页存了数据时，这边没保存的充值金额和光标�
   eq([state.recharges.length, $('#rAmt_b1').value, $('#rNote_b1').value, $('#rAmt_b2').value], [3, '888', '还没点保存', '']);
 });
 
+test('全部确认只改待确认的单，金额不变', () => {
+  const p = state.orders.find((o) => o.status === 'pending');
+  state.orders.push({ ...p, id: 'o_p2' });
+  const before = state.orders.map((o) => o.total);
+  App.confirmAll();
+  eq([state.orders.filter((o) => o.status === 'pending').length, state.orders.map((o) => o.total)], [0, before]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

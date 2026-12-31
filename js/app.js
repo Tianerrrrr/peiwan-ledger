@@ -460,7 +460,7 @@ function viewOrders() {
   return `
     <section class="card">
       <h2>账单</h2>
-      ${pending ? `<p class="notice">有 ${pending} 张陪玩录的单等你确认 <button class="link" onclick="App.filter('fStatus','pending')">只看这些</button></p>` : ''}
+      ${pending ? `<p class="notice">有 ${pending} 张陪玩录的单等你确认 <button class="link" onclick="App.filter('fStatus','pending')">只看这些</button> <button class="link" onclick="App.confirmAll()">全部确认</button></p>` : ''}
       ${rangeBar()}
       <div class="grid3">
         <select onchange="App.filter('fCompanion', this.value)"><option value="">全部陪玩</option>
@@ -927,6 +927,12 @@ const App = {
     toast(`已导出 ${list.length} 张单`);
   },
   confirmOrder(id) { state.orders.find((o) => o.id === id).status = 'confirmed'; save(); render(); toast('已确认'); },
+  confirmAll() {
+    const list = state.orders.filter((o) => o.status === 'pending');
+    if (!list.length || !confirm(`把待确认的 ${list.length} 张单，共 ${money(sumOrders(list).total)} 全部确认？确认后会算进余额、工资和汇总。`)) return;
+    list.forEach((o) => { o.status = 'confirmed'; });
+    save(); render(); toast(`已确认 ${list.length} 张单`);
+  },
   settleOrder(id, paid) {
     state.orders.find((o) => o.id === id).settledAt = paid ? today() : null;
     save(); render(); toast(paid ? '已标记工资结清' : '已改回未结');
