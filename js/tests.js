@@ -366,6 +366,19 @@ test('损坏数据的提示可以关掉，不影响现在的账目', () => {
   eq([shown, $('#app').innerHTML.includes('App.exportDamaged()'), localStorage.getItem(Store.KEY) === now], [true, false, true]);
 });
 
+test('陪玩能改自己没确认的单，管理层确认后就不能再改', () => {
+  const p = state.orders.find((o) => o.status === 'pending');
+  user = { role: 'companion', id: p.companionId };
+  App.editOrder(p.id);
+  ui.draft.items[0].qty = 1;
+  App.submitOrder();
+  eq([p.total, p.status, ui.tab], [35, 'pending', 'mine']);
+  App.editOrder(p.id);
+  p.status = 'confirmed';
+  render();
+  eq(ui.draft.editingId, null);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

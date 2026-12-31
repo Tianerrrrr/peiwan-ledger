@@ -157,12 +157,14 @@ function keepTyping(redraw) {
   if (pos !== null) back.setSelectionRange(pos, pos);
 }
 
-// 正在改的单被删掉或结了工资（在这一页或别的标签页），就不能再接着改
+// 正在改的单被删掉或结了工资（在这一页或别的标签页），就不能再接着改；
+// 陪玩只能改自己还没确认的单，改到一半管理层确认了也要停下
 function dropStaleDraft() {
   const id = ui.draft && ui.draft.editingId;
-  if (!id || state.orders.some((o) => o.id === id && !o.settledAt)) return;
+  const byComp = user && user.role === 'companion';
+  if (!id || state.orders.some((o) => o.id === id && !o.settledAt && (!byComp || o.status === 'pending'))) return;
   ui.draft = null;
-  toast('正在改的单已经删掉或结了工资，不能再改');
+  toast(byComp ? '这张单已经确认或删掉了，要改请找管理层' : '正在改的单已经删掉或结了工资，不能再改');
 }
 
 function seedOrders() {
@@ -378,7 +380,8 @@ function orderCard(o, opts = {}) {
       <button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
       <button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">删</button>`;
   } else if (user.role === 'companion' && o.status === 'pending') {
-    actions = `<button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>`;
+    actions = `<button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
+      <button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>`;
   }
   if (user.role !== 'boss' && !opts.deleted) actions += `<button class="btn sm ghost" onclick="App.repeatOrder('${o.id}')">再来一单</button>`;
   return `<div class="order">
