@@ -107,6 +107,7 @@ function init() {
     state = makeDefaultState();
     seedOrders();
     save();
+    if (Store.damagedKeys().length) alert('之前的数据损坏了，读不出来，现在显示的是示例数据。原始内容没有丢，可以在「设置」里下载；有备份的话也可以在那里导入。');
   }
   user = Store.loadUser();
   if (user && !validUser(user)) user = null;
@@ -688,6 +689,7 @@ function viewSettings() {
         <button class="btn" onclick="App.exportData()">导出备份</button>
         <label class="btn ghost">导入备份<input type="file" accept=".json" hidden onchange="App.importData(this.files[0])"></label>
       </div>
+      ${Store.damagedKeys().length ? `<p class="notice">有数据损坏读不出来，原始内容已经留了一份。<button class="link" onclick="App.exportDamaged()">下载原始内容</button></p>` : ''}
     </section>
     <section class="card">
       <h2>危险操作</h2>
@@ -966,6 +968,9 @@ const App = {
     state.settings.lastBackup = today(); save();
     download(`记账备份-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
     render(); toast('已导出备份');
+  },
+  exportDamaged() {
+    Store.damagedKeys().forEach((k, i) => download(`损坏的原始数据-${today()}-${i + 1}.txt`, localStorage.getItem(k), 'text/plain;charset=utf-8'));
   },
   importData(file) {
     if (!file) return;

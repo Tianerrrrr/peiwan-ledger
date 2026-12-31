@@ -205,6 +205,15 @@ test('正在改的单在别的标签页删掉后，不再接着改；没填完�
   eq([ui.draft.note, state.settings.clubName], ['没写完', '新名字']);
 });
 
+test('数据损坏时原始内容会留一份，不会被盖掉', () => {
+  const bad = '{"orders":[{"id":"o1"';
+  localStorage.setItem(Store.KEY, bad);
+  const loaded = Store.load(), keys = Store.damagedKeys();
+  const kept = keys.map((k) => localStorage.getItem(k));
+  keys.forEach((k) => localStorage.removeItem(k));
+  eq([loaded, kept], [null, [bad]]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
