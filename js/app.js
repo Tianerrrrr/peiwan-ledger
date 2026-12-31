@@ -23,6 +23,9 @@ const companion = (id) => state.companions.find((c) => c.id === id);
 const boss = (id) => state.bosses.find((b) => b.id === id);
 const service = (id) => state.services.find((s) => s.id === id);
 const bossName = (id) => (id ? (boss(id) || {}).name || '（已删）' : '未登记老板');
+// 已删除的单单独放，不算进余额、工资和汇总；以前的数据没有这一项，当作空的
+const deletedOrders = () => state.deletedOrders || [];
+const hasDeletedOrders = (key, id) => deletedOrders().some((o) => o[key] === id);
 const compName = (id) => (companion(id) || {}).name || '（已删）';
 
 // 没存进去（多半是浏览器空间满了）时要说清楚，并退回到上次存好的数据；
@@ -346,7 +349,11 @@ function orderCard(o, opts = {}) {
   const split = opts.showSplit !== false
     ? `<div class="split">俱乐部 ${money(o.clubIncome)}（${o.commissionRate}%）· 陪玩 ${money(o.companionIncome)}</div>` : '';
   let actions = '';
-  if (user.role === 'admin') {
+  if (opts.deleted) {
+    actions = `<button class="btn sm" onclick="App.restoreOrder('${o.id}')">恢复</button>
+      <button class="btn sm danger" onclick="App.purgeOrder('${o.id}')">彻底删除</button>
+      <span class="muted small">${esc(o.deletedAt)} ${o.deletedBy === 'companion' ? '陪玩撤回' : '管理层删除'}</span>`;
+  } else if (user.role === 'admin') {
     actions = `${o.status === 'pending' ? `<button class="btn sm" onclick="App.confirmOrder('${o.id}')">确认</button>`
       : `<button class="btn sm ghost" onclick="App.settleOrder('${o.id}', ${!o.settledAt})">${o.settledAt ? '撤销已结' : '结工资'}</button>`}
       <button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
@@ -354,7 +361,7 @@ function orderCard(o, opts = {}) {
   } else if (user.role === 'companion' && o.status === 'pending') {
     actions = `<button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>`;
   }
-  if (user.role !== 'boss') actions += `<button class="btn sm ghost" onclick="App.repeatOrder('${o.id}')">再来一单</button>`;
+  if (user.role !== 'boss' && !opts.deleted) actions += `<button class="btn sm ghost" onclick="App.repeatOrder('${o.id}')">再来一单</button>`;
   return `<div class="order">
     <div class="order-head"><span>${esc(o.date)}</span>${st}${paid}<b>${money(o.total)}</b></div>
     <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
@@ -447,6 +454,18 @@ function viewOrders() {
       </div>
       <input type="search" class="search" value="${esc(ui.q)}" oninput="App.search(this.value)" placeholder="搜索陪玩、老板、项目或备注" aria-label="搜索账单">
       <div id="orderResults">${orderResults()}</div>
+    </section>${viewDeleted()}`;
+}
+
+function viewDeleted() {
+  const list = deletedOrders().slice().reverse(); // 最近删的排前面
+  if (!list.length) return '';
+  return `
+    <section class="card">
+      <div class="row list-head"><h2>已删除的单（${list.length}）</h2>
+        <button class="btn sm ghost" onclick="App.toggleDeleted()">${ui.showDeleted ? '收起' : '展开'}</button></div>
+      <p class="hint">删错了可以恢复。这里的单不算进余额、工资和汇总，也不受上面的筛选影响。</p>
+      ${ui.showDeleted ? list.map((o) => orderCard(o, { deleted: true })).join('') : ''}
     </section>`;
 }
 
@@ -797,9 +816,10 @@ function checkBackup(s) {
   const optNum = (v) => v === undefined || v === null || isNum(v);
   if (!s || typeof s !== 'object' || Array.isArray(s)) fail('格式不对');
   if (!s.settings || !isNum(s.settings.defaultCommission)) fail('缺少设置');
-  const names = { tiers: '等级', services: '价目表', companions: '陪玩', bosses: '老板', orders: '账单', recharges: '充值记录', gifts: '赠送权益' };
+  const names = { tiers: '等级', services: '价目表', companions: '陪玩', bosses: '老板', orders: '账单', recharges: '充值记录', gifts: '赠送权益', deletedOrders: '已删除的单' };
   s.recharges = s.recharges ?? [];
   s.gifts = s.gifts ?? [];
+  s.deletedOrders = s.deletedOrders ?? [];
   Object.entries(names).forEach(([k, n]) => {
     if (!Array.isArray(s[k])) fail(`缺少${n}`);
     if (!s[k].every((x) => x && isId(x.id))) fail(`${n}里有编号不对的数据`);
@@ -810,7 +830,7 @@ function checkBackup(s) {
   });
   if (!s.bosses.every((b) => optNum(b.discount))) fail('老板的折扣不是数字');
   if (!s.recharges.every((x) => isNum(x.amount) && isDate(x.date))) fail('充值记录的金额或日期不对');
-  s.orders.forEach((o) => {
+  [...s.orders, ...s.deletedOrders].forEach((o) => {
     if (!isDate(o.date) || (o.settledAt && !isDate(o.settledAt))) fail('有账单的日期不对');
     if (!['total', 'clubIncome', 'companionIncome', 'commissionRate'].every((k) => isNum(o[k])) || ![o.adjust, o.original, o.discount].every(optNum)) fail('有账单的金额不对');
     if (!Array.isArray(o.items) || !o.items.every((i) => i && isId(i.serviceId) && isNum(i.qty) && optNum(i.unitPrice))) fail('有账单的项目不对');
@@ -897,9 +917,26 @@ const App = {
   },
   deleteOrder(id) {
     if (settledBlocked(id)) return;
-    if (!confirm('确定删掉这张单吗？')) return;
-    removeWithUndo('orders', id, '已删掉这张单');
+    if (!confirm(user.role === 'admin' ? '确定删掉这张单吗？之后可以在账单页最下面的「已删除的单」里恢复。' : '确定撤回这张单吗？撤错了可以找管理层恢复。')) return;
+    const o = state.orders.find((x) => x.id === id);
+    state.orders = state.orders.filter((x) => x.id !== id);
+    state.deletedOrders = [...deletedOrders(), { ...o, deletedAt: today(), deletedBy: user.role }];
+    save(); render(); undoToast('已删掉这张单', () => App.restoreOrder(id));
   },
+  restoreOrder(id) {
+    const found = deletedOrders().find((x) => x.id === id);
+    if (!found) return;
+    const { deletedAt, deletedBy, ...o } = found; // 原样放回，金额和状态都不重算
+    state.deletedOrders = deletedOrders().filter((x) => x.id !== id);
+    if (!state.orders.some((x) => x.id === id)) state.orders.push(o);
+    dropUndo(); save(); render(); toast('已恢复这张单');
+  },
+  purgeOrder(id) {
+    if (!confirm('彻底删除这张单？这次真的找不回来了。')) return;
+    state.deletedOrders = deletedOrders().filter((x) => x.id !== id);
+    dropUndo(); save(); render(); toast('已彻底删除');
+  },
+  toggleDeleted() { ui.showDeleted = !ui.showDeleted; render(); },
   editOrder(id) {
     if (settledBlocked(id)) return;
     const o = state.orders.find((x) => x.id === id);
@@ -940,7 +977,7 @@ const App = {
     save();
   },
   toggleComp(id) { ui.openCompanion = ui.openCompanion === id ? null : id; render(); },
-  deleteCompanion(id) { if (!confirm('删除这个陪玩？')) return; state.companions = state.companions.filter((c) => c.id !== id); save(); render(); },
+  deleteCompanion(id) { if (hasDeletedOrders('companionId', id)) return alert('「已删除的单」里还有这个陪玩的单，请先恢复或彻底删除'); if (!confirm('删除这个陪玩？')) return; state.companions = state.companions.filter((c) => c.id !== id); save(); render(); },
 
   // 老板管理
   addBoss() {
@@ -954,7 +991,7 @@ const App = {
     boss(id)[k] = v; save();
     if (k === 'discount') { render(); toast(`已设为${discountText(discountOf(boss(id)))}，只影响以后的新单`); }
   },
-  deleteBoss(id) { if (!confirm('删除这个老板？')) return; state.bosses = state.bosses.filter((b) => b.id !== id); state.gifts = state.gifts.filter((g) => g.bossId !== id); save(); render(); },
+  deleteBoss(id) { if (hasDeletedOrders('bossId', id)) return alert('「已删除的单」里还有这位老板的单，请先恢复或彻底删除'); if (!confirm('删除这个老板？')) return; state.bosses = state.bosses.filter((b) => b.id !== id); state.gifts = state.gifts.filter((g) => g.bossId !== id); save(); render(); },
   addRecharge(bid) {
     const amt = num($('#rAmt_' + bid).value);
     if (amt === null || amt === 0) return alert('请填金额');
@@ -1017,8 +1054,8 @@ const App = {
     });
   },
   clearLedger() {
-    if (!confirm('清空所有单子、充值和赠送权益？价目表和人员会保留。')) return;
-    state.orders = []; state.recharges = []; state.gifts = []; dropUndo(); save(); render(); toast('已清空');
+    if (!confirm('清空所有单子（包括已删除的单）、充值和赠送权益？价目表和人员会保留。')) return;
+    state.orders = []; state.deletedOrders = []; state.recharges = []; state.gifts = []; dropUndo(); save(); render(); toast('已清空');
   },
   resetAll() {
     if (!confirm('全部恢复成示例数据？你改过的价目表、人员、账目都会没了。')) return;
@@ -1035,24 +1072,27 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(url), 10000); // 等浏览器存完再释放
 }
 
-// 删掉单子、充值或权益后，10 秒内可以点「撤销」原样放回去
+// 删掉东西后，10 秒内可以点「撤销」原样放回去
 function dropUndo() { document.querySelectorAll('.toast.undo').forEach((el) => el.remove()); }
 function removeWithUndo(key, id, msg) {
   const item = state[key].find((x) => x.id === id);
   if (!item) return;
   state[key] = state[key].filter((x) => x.id !== id);
-  save(); render(); dropUndo();
+  save(); render();
+  undoToast(msg, () => {
+    // 这期间老板可能也被删了，放回去就成了没人认领的记录
+    if (!boss(item.bossId)) return alert('这位老板已经删掉了，没法撤销');
+    if (!state[key].some((x) => x.id === id)) state[key].push(item);
+    save(); render(); toast('已撤销，恢复原样');
+  });
+}
+function undoToast(msg, undo) {
+  dropUndo();
   const t = document.createElement('div');
   t.className = 'toast undo';
   t.setAttribute('role', 'status');
   t.innerHTML = `${esc(msg)} <button class="link">撤销</button>`;
-  t.querySelector('button').onclick = () => {
-    t.remove();
-    // 这期间老板可能也被删了，放回去就成了没人认领的记录
-    if (item.bossId && !boss(item.bossId)) return alert('这位老板已经删掉了，没法撤销');
-    if (!state[key].some((x) => x.id === id)) state[key].push(item);
-    save(); render(); toast('已撤销，恢复原样');
-  };
+  t.querySelector('button').onclick = () => { t.remove(); undo(); };
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 10000);
 }

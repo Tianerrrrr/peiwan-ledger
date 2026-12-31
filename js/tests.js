@@ -273,6 +273,31 @@ test('清空账目后不能再撤销之前的删除', () => {
   eq([document.querySelectorAll('.toast.undo').length, state.recharges.length], [0, 0]);
 });
 
+test('已删除的单不算进余额和汇总，可以原样恢复', () => {
+  const o = findOrder('c1', 'b1'), before = JSON.stringify(o), bal = bossBalance('b1').balance;
+  App.deleteOrder(o.id);
+  App.tab('orders');
+  eq([deletedOrders().length, bossBalance('b1').balance, filteredOrders().length], [1, round2(bal + o.total), 4]);
+  App.deleteBoss('b1');
+  eq([!!boss('b1'), alerts.length], [true, 1]);
+  App.restoreOrder(o.id);
+  App.restoreOrder(o.id);
+  eq([JSON.stringify(findOrder('c1', 'b1')), deletedOrders().length, state.orders.length, bossBalance('b1').balance], [before, 0, 5, bal]);
+});
+test('彻底删除后不再保留；没有「已删除的单」的旧备份还能导入', () => {
+  const o = findOrder('c1', 'b1');
+  App.deleteOrder(o.id);
+  App.purgeOrder(o.id);
+  eq([deletedOrders().length, state.orders.length, document.querySelectorAll('.toast.undo').length], [0, 4, 0]);
+  const old = JSON.parse(JSON.stringify(state));
+  delete old.deletedOrders;
+  checkBackup(old);
+  old.deletedOrders = [{ ...o, id: "x')" }];
+  let msg = '';
+  try { checkBackup(old); } catch (e) { msg = e.message; }
+  eq(msg, '已删除的单里有编号不对的数据');
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
