@@ -439,6 +439,24 @@ test('单子很多时先显示 100 张，合计和导出仍然算全部', () => 
   eq([filteredOrders().length, ordersCsv(filteredOrders()).trim().split('\r\n').length], [248, 249]);
 });
 
+test('改单会留下修改记录，只有管理层看得到，没改动就不记', () => {
+  const o = findOrder('c1', 'b1');
+  App.editOrder(o.id);
+  App.submitOrder();
+  eq(o.history, undefined);
+  App.editOrder(o.id);
+  ui.draft.items[0].qty = 3;
+  ui.draft.note = '<b>少报</b>';
+  App.submitOrder();
+  eq([o.history.length, o.history[0].by, o.history[0].changes], [1, 'admin',
+    ['项目：排位区 按局 5局 × ¥20 → 排位区 按局 3局 × ¥20', '备注：无 → <b>少报</b>', '合计：¥100 → ¥60']]);
+  const seen = [orderCard(o).includes('改过 1 次'), orderCard(o).includes('<b>少报')];
+  user = { role: 'companion', id: 'c1' }; seen.push(viewMine().includes('改过'));
+  user = { role: 'boss', id: 'b1' }; seen.push(viewBoss().includes('改过'), statementText('b1').includes('5局'));
+  eq(seen, [true, false, false, false, false]);
+  checkBackup(JSON.parse(JSON.stringify(state)));
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

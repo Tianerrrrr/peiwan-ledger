@@ -365,6 +365,34 @@ function refreshTotals() {
   if (t) t.innerHTML = totalsHtml(o);
 }
 
+// ============ 修改记录（只给管理层看） ============
+const itemsText = (o) => o.items.map((i) => `${i.name} ${i.qty}${i.unit} × ${money(i.unitPrice)}`).join('；');
+// 比较改前和改后，列出哪里变了。直接存成文字，以后陪玩或老板改名也不影响
+function orderChanges(a, b) {
+  const rows = [
+    ['日期', a.date, b.date],
+    ['陪玩', compName(a.companionId), compName(b.companionId)],
+    ['老板', bossName(a.bossId), bossName(b.bossId)],
+    ['项目', itemsText(a), itemsText(b)],
+    ['调整金额', money(a.adjust), money(b.adjust)],
+    ['折扣', discountText(a.discount ?? 100), discountText(b.discount ?? 100)],
+    ['抽成', a.commissionRate + '%', b.commissionRate + '%'],
+    ['备注', a.note || '无', b.note || '无'],
+    ['合计', money(a.total), money(b.total)],
+  ];
+  return rows.filter(([, x, y]) => x !== y).map(([k, x, y]) => `${k}：${x} → ${y}`);
+}
+function timeText(ms) {
+  const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function historyHtml(o) {
+  const list = o.history || []; // 以前的单没有这一项
+  if (user.role !== 'admin' || !list.length) return '';
+  return `<details class="history"><summary>改过 ${list.length} 次</summary>${list.slice().reverse().map((h) =>
+    `<div>${timeText(h.at)} ${h.by === 'companion' ? '陪玩改' : '管理层改'}<br>${h.changes.map(esc).join('<br>')}</div>`).join('')}</details>`;
+}
+
 // ============ 订单列表（共用） ============
 function orderCard(o, opts = {}) {
   const st = opts.showStatus === false ? '' : o.status === 'pending' ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>';
@@ -392,6 +420,7 @@ function orderCard(o, opts = {}) {
     <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
     <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.discount < 100 ? `；原价 ${money(o.original)}，${discountText(o.discount)}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
     ${split}
+    ${historyHtml(o)}
     ${actions ? `<div class="row">${actions}</div>` : ''}
   </div>`;
 }
@@ -452,7 +481,7 @@ function ordersCsv(list) {
   const head = ['日期', '状态', '陪玩', '老板', '项目', '调整金额', '原价', '折扣', '合计', '抽成比例（%）', '俱乐部收入', '陪玩收入', '工资', '备注'];
   const rows = list.map((o) => [
     o.date, o.status === 'pending' ? '待确认' : '已确认', compName(o.companionId), bossName(o.bossId),
-    o.items.map((i) => `${i.name} ${i.qty}${i.unit} × ${money(i.unitPrice)}`).join('；'),
+    itemsText(o),
     round2(o.adjust), round2(o.original ?? o.total), discountText(o.discount ?? 100), // 早期的单没有原价和折扣，按不打折算
     round2(o.total), round2(o.commissionRate), round2(o.clubIncome), round2(o.companionIncome), o.settledAt ? `已结 ${o.settledAt}` : '未结', o.note,
   ]);
@@ -900,6 +929,7 @@ function checkBackup(s) {
   [...s.orders, ...s.deletedOrders].forEach((o) => {
     if (!isDate(o.date) || (o.settledAt && !isDate(o.settledAt))) fail('有账单的日期不对');
     if (!['total', 'clubIncome', 'companionIncome', 'commissionRate'].every((k) => isNum(o[k])) || ![o.adjust, o.original, o.discount].every(optNum)) fail('有账单的金额不对');
+    if (o.history && !(Array.isArray(o.history) && o.history.every((h) => h && isNum(h.at) && Array.isArray(h.changes)))) fail('有账单的修改记录不对');
     if (!Array.isArray(o.items) || !o.items.every((i) => i && isId(i.serviceId) && isNum(i.qty) && optNum(i.unitPrice))) fail('有账单的项目不对');
   });
 }
@@ -960,6 +990,8 @@ const App = {
     const base = { date: d.date || today(), companionId: d.companionId, bossId: d.bossId, note: d.note, ...o };
     if (d.editingId) {
       const old = state.orders.find((x) => x.id === d.editingId);
+      const changes = orderChanges(old, base);
+      if (changes.length) old.history = [...(old.history || []), { at: Date.now(), by: user.role, changes }];
       Object.assign(old, base);
     } else {
       state.orders.push({ id: uid('o'), status: user.role === 'admin' ? 'confirmed' : 'pending',

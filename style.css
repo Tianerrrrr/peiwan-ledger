@@ -92,6 +92,9 @@ label.check input { width: auto; }
 .order-head { display: flex; gap: 8px; align-items: center; }
 .order-head b { margin-left: auto; font-size: 17px; color: var(--pink-dark); }
 .split { font-size: 13px; color: var(--muted); }
+.history { font-size: 13px; color: var(--muted); margin: 4px 0; }
+.history summary { cursor: pointer; color: var(--pink-dark); }
+.history div { padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eee; color: var(--muted); }
 .badge.ok { background: #e3f5ec; color: var(--ok); }
 .badge.pending { background: #fff1dd; color: var(--warn); }
