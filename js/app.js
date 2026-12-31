@@ -113,6 +113,22 @@ function init() {
   render();
 }
 
+// 同时开着几个标签页时，别的标签页存了新数据就马上读进来，不然这边一保存会把那边刚记的单盖掉
+function syncFromStore() {
+  if (!Store.changedElsewhere()) return;
+  const fresh = Store.load();
+  if (!fresh) return;
+  state = fresh;
+  if (user && !validUser(user)) user = null;
+  // 正在改的单在别处被删掉或结了工资，就不能再接着改
+  const id = ui.draft && ui.draft.editingId;
+  if (id && !state.orders.some((o) => o.id === id && !o.settledAt)) {
+    ui.draft = null;
+    toast('正在改的单已在别的标签页删掉或结了工资');
+  }
+  render();
+}
+
 function seedOrders() {
   const seeds = state._seedOrders || [];
   delete state._seedOrders;
@@ -990,3 +1006,7 @@ function toast(msg) {
 
 window.App = App;
 init();
+window.addEventListener('storage', syncFromStore);
+// 手机浏览器会暂停后台标签页、漏掉上面的通知，所以切回来时再查一次
+window.addEventListener('pageshow', syncFromStore);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncFromStore(); });

@@ -4,10 +4,12 @@
 
 const Store = {
   KEY: 'club-ledger-v1',
+  raw: null, // 这个标签页最后一次读到或存下的内容，用来发现别的标签页有没有改过
 
   load() {
     try {
       const raw = localStorage.getItem(this.KEY);
+      this.raw = raw;
       return raw ? JSON.parse(raw) : null;
     } catch (e) {
       console.error('读取数据失败', e);
@@ -16,7 +18,14 @@ const Store = {
   },
 
   save(state) {
-    localStorage.setItem(this.KEY, JSON.stringify(state));
+    const raw = JSON.stringify(state);
+    localStorage.setItem(this.KEY, raw);
+    this.raw = raw;
+  },
+
+  changedElsewhere() {
+    const raw = localStorage.getItem(this.KEY);
+    return raw !== null && raw !== this.raw;
   },
 
   clear() {

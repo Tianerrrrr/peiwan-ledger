@@ -180,6 +180,31 @@ test('趋势图短的按天、长的按月，没单的日子记 0', () => {
   eq([months[0].key, months.length >= 4], [today(-100).slice(0, 7), true]);
 });
 
+test('别的标签页记的单会读进来，不会被这边盖掉', () => {
+  save();
+  const other = JSON.parse(JSON.stringify(state)), n = state.orders.length;
+  other.orders.push({ ...other.orders[0], id: 'o_other' });
+  localStorage.setItem(Store.KEY, JSON.stringify(other));
+  syncFromStore();
+  App.confirmOrder(state.orders.find((o) => o.status === 'pending').id);
+  const saved = JSON.parse(localStorage.getItem(Store.KEY)).orders;
+  eq([saved.length, saved.some((o) => o.id === 'o_other')], [n + 1, true]);
+});
+test('正在改的单在别的标签页删掉后，不再接着改；没填完的新单会留着', () => {
+  save();
+  const o = findOrder('c1', 'b1'), other = JSON.parse(JSON.stringify(state));
+  App.editOrder(o.id);
+  other.orders = other.orders.filter((x) => x.id !== o.id);
+  localStorage.setItem(Store.KEY, JSON.stringify(other));
+  syncFromStore();
+  eq(ui.draft.editingId, null);
+  ui.draft.note = '没写完';
+  other.settings.clubName = '新名字';
+  localStorage.setItem(Store.KEY, JSON.stringify(other));
+  syncFromStore();
+  eq([ui.draft.note, state.settings.clubName], ['没写完', '新名字']);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
