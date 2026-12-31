@@ -742,7 +742,7 @@ function viewSettings() {
         <button class="btn" onclick="App.exportData()">导出备份</button>
         <label class="btn ghost">导入备份<input type="file" accept=".json" hidden onchange="App.importData(this.files[0])"></label>
       </div>
-      ${Store.damagedKeys().length ? `<p class="notice">有数据损坏读不出来，原始内容已经留了一份。<button class="link" onclick="App.exportDamaged()">下载原始内容</button></p>` : ''}
+      ${Store.damagedKeys().length ? `<p class="notice">有数据损坏读不出来，原始内容已经留了一份。<button class="link" onclick="App.exportDamaged()">下载原始内容</button> <button class="link" onclick="App.clearDamaged()">不需要了，删掉</button></p>` : ''}
     </section>
     <section class="card">
       <h2>危险操作</h2>
@@ -1068,6 +1068,10 @@ const App = {
   },
   exportDamaged() {
     Store.damagedKeys().forEach((k, i) => download(`损坏的原始数据-${today()}-${i + 1}.txt`, localStorage.getItem(k), 'text/plain;charset=utf-8'));
+  },
+  clearDamaged() {
+    if (!confirm('删掉损坏数据的原始内容？删了就找不回来了，请先确认已经下载或不需要。现在的账目不受影响。')) return;
+    Store.damagedKeys().forEach((k) => localStorage.removeItem(k)); render(); toast('已删掉');
   },
   importData(file) {
     if (!file) return;

@@ -355,6 +355,17 @@ test('全部确认只改待确认的单，金额不变', () => {
   eq([state.orders.filter((o) => o.status === 'pending').length, state.orders.map((o) => o.total)], [0, before]);
 });
 
+test('损坏数据的提示可以关掉，不影响现在的账目', () => {
+  save();
+  const now = localStorage.getItem(Store.KEY);
+  Store.keepDamaged('坏数据');
+  localStorage.setItem(Store.KEY, now);
+  App.tab('settings');
+  const shown = $('#app').innerHTML.includes('App.exportDamaged()');
+  App.clearDamaged();
+  eq([shown, $('#app').innerHTML.includes('App.exportDamaged()'), localStorage.getItem(Store.KEY) === now], [true, false, true]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
