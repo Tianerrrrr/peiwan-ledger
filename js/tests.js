@@ -224,6 +224,19 @@ test('没存进去时会提示并退回，填好的单还在', () => {
   eq([threw, alerts.length, state.orders.length, ui.draft.note], [true, 1, n, '要留着']);
 });
 
+test('正在改的单在同一页结了工资或删掉后，不能再保存', () => {
+  const o = findOrder('c1', 'b1');
+  App.editOrder(o.id);
+  App.settleOrder(o.id, true);
+  eq(ui.draft.editingId, null);
+  App.settleOrder(o.id, false);
+  App.editOrder(o.id);
+  App.tab('orders');
+  App.deleteOrder(o.id);
+  App.tab('entry');
+  eq(ui.draft.editingId, null);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

@@ -132,13 +132,15 @@ function syncFromStore() {
   if (!fresh) return;
   state = fresh;
   if (user && !validUser(user)) user = null;
-  // 正在改的单在别处被删掉或结了工资，就不能再接着改
-  const id = ui.draft && ui.draft.editingId;
-  if (id && !state.orders.some((o) => o.id === id && !o.settledAt)) {
-    ui.draft = null;
-    toast('正在改的单已在别的标签页删掉或结了工资');
-  }
   render();
+}
+
+// 正在改的单被删掉或结了工资（在这一页或别的标签页），就不能再接着改
+function dropStaleDraft() {
+  const id = ui.draft && ui.draft.editingId;
+  if (!id || state.orders.some((o) => o.id === id && !o.settledAt)) return;
+  ui.draft = null;
+  toast('正在改的单已经删掉或结了工资，不能再改');
 }
 
 function seedOrders() {
@@ -169,6 +171,7 @@ function tabsFor(role) {
 // ============ 总渲染 ============
 function render() {
   const app = $('#app');
+  dropStaleDraft();
   if (!user) { app.innerHTML = viewLogin(); return; }
   const tabs = tabsFor(user.role);
   if (!tabs.find((t) => t[0] === ui.tab)) ui.tab = tabs[0][0];
