@@ -103,8 +103,10 @@ function weekStart() {
 function rangeDates() {
   switch (ui.range) {
     case 'today': return [today(), today()];
+    case 'yesterday': return [today(-1), today(-1)];
     case 'week': return [weekStart(), today()];
     case 'month': return [today().slice(0, 8) + '01', today()];
+    case 'lastMonth': { const end = today(-new Date().getDate()); return [end.slice(0, 8) + '01', end]; } // 往回退到上个月最后一天
     case 'all': return ['', ''];
     default: return ui.from && ui.to && ui.from > ui.to ? [ui.to, ui.from] : [ui.from, ui.to]; // 填反了就调过来
   }
@@ -394,7 +396,7 @@ function orderCard(o, opts = {}) {
 }
 
 function rangeBar() {
-  const opts = [['today', '今天'], ['week', '本周'], ['month', '本月'], ['all', '全部'], ['custom', '自选']];
+  const opts = [['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['all', '全部'], ['custom', '自选']];
   return `<div class="rangebar">
     ${opts.map(([k, n]) => `<button class="chip ${ui.range === k ? 'on' : ''}" onclick="App.range('${k}')">${n}</button>`).join('')}
     ${ui.range === 'custom' ? `<input type="date" value="${esc(ui.from)}" onchange="App.setFrom(this.value)"> 到 <input type="date" value="${esc(ui.to)}" onchange="App.setTo(this.value)">` : ''}

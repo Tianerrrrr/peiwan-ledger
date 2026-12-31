@@ -413,6 +413,19 @@ test('对账单和老板看到的余额一致，不带抽成和确认状态', ()
   eq(statementText('b9').split('\n').slice(1), ['累计消费 ¥0', '还没有单']);
 });
 
+test('「昨天」和「上月」的日期范围正确', () => {
+  ui.range = 'yesterday';
+  eq(rangeDates(), [today(-1), today(-1)]);
+  const real = window.Date;
+  const at = (iso) => { window.Date = class extends real { constructor(...a) { super(...(a.length ? a : [iso])); } }; };
+  ui.range = 'lastMonth';
+  try {
+    at('2027-01-01T01:00:00'); const jan = rangeDates();
+    at('2028-03-31T23:00:00'); const mar = rangeDates();
+    eq([jan, mar], [['2026-12-01', '2026-12-31'], ['2028-02-01', '2028-02-29']]);
+  } finally { window.Date = real; }
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
