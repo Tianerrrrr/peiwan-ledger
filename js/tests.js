@@ -426,6 +426,19 @@ test('「昨天」和「上月」的日期范围正确', () => {
   } finally { window.Date = real; }
 });
 
+test('单子很多时先显示 100 张，合计和导出仍然算全部', () => {
+  const o = findOrder('c1', 'b1');
+  for (let i = 0; i < 245; i++) state.orders.push({ ...o, id: 'many' + i });
+  App.tab('orders');
+  const cards = () => document.querySelectorAll('#app .order').length;
+  const seen = [cards()];
+  App.showMore(); seen.push(cards());
+  App.showMore(); seen.push(cards());
+  App.filter('fBoss', 'b1'); seen.push(cards());
+  eq(seen, [100, 200, 250, 100]);
+  eq([filteredOrders().length, ordersCsv(filteredOrders()).trim().split('\r\n').length], [248, 249]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

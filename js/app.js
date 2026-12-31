@@ -13,6 +13,7 @@ let user = null;    // 当前身份 { role: 'admin' | 'companion' | 'boss', id }
 const ui = {
   tab: null,
   range: 'month', from: '', to: '',
+  shown: 100, // 单子列表现在显示几张
   fCompanion: '', fBoss: '', fStatus: '', q: '',
   openCompanion: null,
   draft: null,
@@ -395,6 +396,14 @@ function orderCard(o, opts = {}) {
   </div>`;
 }
 
+// 单子很多时一次全画出来会卡，先显示最近 100 张；合计和导出仍然算全部
+const PAGE = 100;
+function orderList(list, opts, empty) {
+  const more = list.length - ui.shown;
+  return (list.slice(0, ui.shown).map((o) => orderCard(o, opts)).join('') || `<p class="muted">${empty}</p>`)
+    + (more > 0 ? `<button class="btn ghost" onclick="App.showMore()">再显示 ${Math.min(PAGE, more)} 张（还有 ${more} 张）</button>` : '');
+}
+
 function rangeBar() {
   const opts = [['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['month', '本月'], ['lastMonth', '上月'], ['all', '全部'], ['custom', '自选']];
   return `<div class="rangebar">
@@ -476,7 +485,7 @@ function orderResults() {
         <span class="muted">共 ${list.length} 张，合计 ${money(sumOrders(list).total)}</span>
         ${list.length ? '<button class="btn sm ghost" onclick="App.exportOrders()">导出表格（CSV）</button>' : ''}
       </div>
-      ${list.map((o) => orderCard(o)).join('') || `<p class="muted">${ui.q.trim() ? '没有找到符合的单' : '这段时间没有单'}</p>`}`;
+      ${orderList(list, {}, ui.q.trim() ? '没有找到符合的单' : '这段时间没有单')}`;
 }
 
 function viewOrders() {
@@ -808,7 +817,7 @@ function viewMine() {
         <div><small>还没结的工资</small><b>${money(unpaidTotal(mine))}</b></div>
         <div><small>待确认</small><b>${pend.length}</b></div>
       </div>
-      ${sortOrders(mine).map((o) => orderCard(o)).join('') || '<p class="muted">这段时间没有单</p>'}
+      ${orderList(sortOrders(mine), {}, '这段时间没有单')}
     </section>`;
 }
 
@@ -836,7 +845,7 @@ function viewBoss() {
     </section>
     <section class="card">
       <h2>我的消费</h2>
-      ${orders.map((o) => orderCard(o, { showSplit: false, showStatus: false })).join('') || '<p class="muted">还没有单</p>'}
+      ${orderList(orders, { showSplit: false, showStatus: false }, '还没有单')}
     </section>
     <section class="card">
       <h2>充值记录</h2>
@@ -922,13 +931,14 @@ function nameOk(list, name, exceptId) {
 // ============ 点击/输入的处理 ============
 const App = {
   // 换身份时收掉「撤销」提示，不让老板看到管理层刚删了什么
-  login(role, id) { dropUndo(); user = { role, id }; Store.saveUser(user); ui.tab = null; ui.draft = null; render(); },
+  login(role, id) { dropUndo(); user = { role, id }; Store.saveUser(user); ui.tab = null; ui.shown = PAGE; ui.draft = null; render(); },
   logout() { dropUndo(); user = null; Store.saveUser(null); render(); },
-  tab(k) { ui.tab = k; render(); window.scrollTo(0, 0); },
-  range(k) { ui.range = k; if (k === 'custom' && !ui.from) { ui.from = today(-7); ui.to = today(); } render(); },
+  tab(k) { ui.tab = k; ui.shown = PAGE; render(); window.scrollTo(0, 0); },
+  showMore() { ui.shown += PAGE; render(); },
+  range(k) { ui.range = k; ui.shown = PAGE; if (k === 'custom' && !ui.from) { ui.from = today(-7); ui.to = today(); } render(); },
   setFrom(v) { ui.from = v; render(); },
   setTo(v) { ui.to = v; render(); },
-  filter(k, v) { ui[k] = v; render(); },
+  filter(k, v) { ui[k] = v; ui.shown = PAGE; render(); },
 
   // 录单
   draft(k, v, quiet) { ui.draft[k] = v; if (quiet) return; render(); },
@@ -966,7 +976,7 @@ const App = {
   },
 
   // 账单
-  search(v) { ui.q = v; $('#orderResults').innerHTML = orderResults(); }, // 只更新结果，输入框不会失去光标
+  search(v) { ui.q = v; ui.shown = PAGE; $('#orderResults').innerHTML = orderResults(); }, // 只更新结果，输入框不会失去光标
   exportOrders() {
     const list = filteredOrders();
     if (!list.length) return alert('现在的筛选条件下没有单可以导出');
