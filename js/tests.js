@@ -379,6 +379,23 @@ test('陪玩能改自己没确认的单，管理层确认后就不能再改', ()
   eq(ui.draft.editingId, null);
 });
 
+test('一样的单、还没到的日期、负数合计会先问一句，取消就不记', () => {
+  const asked = [], real = window.confirm, n = state.orders.length;
+  window.confirm = (m) => { asked.push(m); return false; };
+  const put = (o) => { ui.draft = { ...newDraft(), companionId: 'c1', bossId: 'b1', items: [{ serviceId: 's_pw_ju', qty: 5 }], ...o }; App.submitOrder(); };
+  try {
+    put({ date: today(-5) });
+    put({ date: today(1) });
+    put({ adjust: -500 });
+    eq([asked.length, state.orders.length], [3, n]);
+    put({ date: today(-4) });
+    eq([asked.length, state.orders.length], [3, n + 1]);
+    App.editOrder(state.orders[n].id);
+    App.submitOrder();
+    eq([asked.length, state.orders.length], [3, n + 1]);
+  } finally { window.confirm = real; }
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

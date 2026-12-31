@@ -868,6 +868,17 @@ function settledBlocked(id) {
   return true;
 }
 
+// 常见的报错先问一句，确定没错还是可以照记
+function looksRight(d, o) {
+  const date = d.date || today();
+  const same = (x) => JSON.stringify(x.items.map((i) => [i.serviceId, i.qty]));
+  if (date > today() && !confirm(`日期 ${date} 还没到，确定没填错吗？`)) return false;
+  if (o.total < 0 && !confirm(`合计是负数（${money(o.total)}），确定调整金额没填错吗？`)) return false;
+  const twin = !d.editingId && state.orders.find((x) => x.date === date && x.companionId === d.companionId
+    && (x.bossId || '') === (d.bossId || '') && x.total === o.total && same(x) === same(o));
+  return !twin || confirm(`${date} 已经有一张一样的单了（${compName(d.companionId)}，${bossName(d.bossId)}，${money(o.total)}），确定还要再记一张吗？`);
+}
+
 // 名字不能空；重名时先问一句，免得录单时选错人
 function nameOk(list, name, exceptId) {
   if (!name) { alert('请填名字'); return false; }
@@ -901,6 +912,7 @@ const App = {
     if (items.some((i) => !(num(i.qty) > 0))) return alert('数量要大于 0');
     const o = computeOrder({ ...d, items });
     if (o.items.some((i) => i.unitPrice === null)) return alert('有项目还没定价，请先到「价目表」或陪玩「专属价」里填上');
+    if (!looksRight(d, o)) return;
     const base = { date: d.date || today(), companionId: d.companionId, bossId: d.bossId, note: d.note, ...o };
     if (d.editingId) {
       const old = state.orders.find((x) => x.id === d.editingId);
