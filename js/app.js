@@ -445,8 +445,27 @@ function ordersCsv(list) {
     round2(o.adjust), round2(o.original ?? o.total), discountText(o.discount ?? 100), // 早期的单没有原价和折扣，按不打折算
     round2(o.total), round2(o.commissionRate), round2(o.clubIncome), round2(o.companionIncome), o.settledAt ? `已结 ${o.settledAt}` : '未结', o.note,
   ]);
-  // 开头的 BOM 让 Excel 认出是 UTF-8，中文不会乱码
-  return '\uFEFF' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return toCsv([head, ...rows]);
+}
+
+// 开头的 BOM 让 Excel 认出是 UTF-8，中文不会乱码
+const toCsv = (rows) => '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+
+// 工资表：每个陪玩一行，只算确认过的单
+function payrollCsv(list) {
+  const byComp = {};
+  list.forEach((o) => { (byComp[o.companionId] = byComp[o.companionId] || []).push(o); });
+  const row = (name, tier, os) => { const s = sumOrders(os), unpaid = unpaidTotal(os);
+    return [name, tier, s.n, round2(s.total), round2(s.club), round2(s.comp), round2(s.comp - unpaid), unpaid]; };
+  return toCsv([['陪玩', '等级', '单数', '流水', '俱乐部收入', '陪玩收入', '已结工资', '未结工资'],
+    ...Object.entries(byComp).map(([id, os]) => row(compName(id), companion(id) ? tierName(companion(id).tierId) : '', os)),
+    row('合计', '', list)]);
+}
+const confirmedInRange = () => state.orders.filter((o) => o.status === 'confirmed' && inRange(o.date));
+// 导出文件名里的日期范围
+function rangeName() {
+  const [f, t] = rangeDates();
+  return f || t ? `${f || '最早'}至${t || '最新'}` : '全部';
 }
 
 function orderResults() {
@@ -538,7 +557,7 @@ function groupByBoss(list) {
 }
 
 function viewSummary() {
-  const list = state.orders.filter((o) => o.status === 'confirmed' && inRange(o.date));
+  const list = confirmedInRange();
   const all = sumOrders(list);
   const byComp = {};
   list.forEach((o) => { (byComp[o.companionId] = byComp[o.companionId] || []).push(o); });
@@ -558,7 +577,7 @@ function viewSummary() {
       </div>
       ${pending ? `<p class="hint">另有 ${pending} 张待确认的单没算进来。</p>` : ''}
       ${trendHtml(list)}
-      <h3>按陪玩</h3>
+      <div class="row list-head"><h3>按陪玩</h3>${list.length ? '<button class="btn sm ghost" onclick="App.exportPayroll()">导出工资表（CSV）</button>' : ''}</div>
       <div class="scroll"><table>
         <tr><th>陪玩</th><th>等级</th><th>单数</th><th>流水</th><th>俱乐部</th><th>陪玩收入</th><th>未结工资</th><th></th></tr>
         ${Object.entries(byComp).map(([id, os]) => { const s = sumOrders(os); const c = companion(id);
@@ -936,10 +955,12 @@ const App = {
   exportOrders() {
     const list = filteredOrders();
     if (!list.length) return alert('现在的筛选条件下没有单可以导出');
-    const [f, t] = rangeDates();
-    const span = f || t ? `${f || '最早'}至${t || '最新'}` : '全部';
-    download(`账单-${span}.csv`, ordersCsv(list), 'text/csv;charset=utf-8');
+    download(`账单-${rangeName()}.csv`, ordersCsv(list), 'text/csv;charset=utf-8');
     toast(`已导出 ${list.length} 张单`);
+  },
+  exportPayroll() {
+    download(`工资表-${rangeName()}.csv`, payrollCsv(confirmedInRange()), 'text/csv;charset=utf-8');
+    toast('已导出工资表');
   },
   confirmOrder(id) { state.orders.find((o) => o.id === id).status = 'confirmed'; save(); render(); toast('已确认'); },
   confirmAll() {

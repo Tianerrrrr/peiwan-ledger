@@ -396,6 +396,15 @@ test('一样的单、还没到的日期、负数合计会先问一句，取消�
   } finally { window.confirm = real; }
 });
 
+test('工资表每个陪玩一行，合计和已结未结都对得上', () => {
+  findOrder('c1', 'b1').settledAt = today();
+  const rows = payrollCsv(confirmedInRange()).slice(1).trim().split('\r\n').map((r) => r.split(','));
+  eq(rows.length, 5);
+  eq(rows[1], ['"小樱"', '"技术"', '2', '196', '39.2', '156.8', '80', '76.8']);
+  const col = (i) => round2(rows.slice(1, 4).reduce((s, r) => s + Number(r[i]), 0));
+  eq([3, 4, 5, 6, 7].map(col), rows[4].slice(3).map(Number));
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
