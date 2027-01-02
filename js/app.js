@@ -286,6 +286,7 @@ function tabsFor(role) {
 function render() {
   const app = $('#app');
   dropStaleDraft();
+  if (!Gate.passed()) { app.innerHTML = viewGate(); return; }
   if (!user) { app.innerHTML = viewLogin(); return; }
   const tabs = tabsFor(user.role);
   if (!tabs.find((t) => t[0] === ui.tab)) ui.tab = tabs[0][0];
@@ -318,6 +319,20 @@ function render() {
 const backupOverdue = () => state.orders.length > 0 && (state.settings.lastBackup || '') < today(-7);
 
 // ============ 登录 / 切换身份 ============
+function viewGate() {
+  return `
+    <div class="login">
+      <h1>${esc(state.settings.clubName)}</h1>
+      <p class="muted">记账小程序 · 请先登录</p>
+      <form class="card" onsubmit="event.preventDefault(); App.enterGate()">
+        <label>用户名<input id="gateName" autocomplete="username" autocapitalize="none" required></label>
+        <label>密码<input id="gatePass" type="password" autocomplete="current-password" required></label>
+        <p class="warn" id="gateMsg" role="alert"></p>
+        <button class="btn" id="gateBtn">登录</button>
+      </form>
+    </div>`;
+}
+
 function viewLogin() {
   const comps = state.companions.filter((c) => c.active);
   return `
@@ -336,7 +351,7 @@ function viewLogin() {
         <h3>老板</h3>
         <div class="chips">${state.bosses.map((b) => `<button class="chip" onclick="App.login('boss','${b.id}')">${esc(b.name)}</button>`).join('') || '<span class="muted">还没有老板，请管理层先添加</span>'}</div>
       </div>
-      <p class="muted small">试用版不设密码，点名字就能进。正式上线时再加登录密码。</p>
+      <p class="muted small">演示版：登录后可以点任意身份进去看，改动只保存在你自己的浏览器里。<button class="link" onclick="App.leaveGate()">退出登录</button></p>
     </div>`;
 }
 
@@ -1162,6 +1177,16 @@ function nameOk(list, name, exceptId) {
 const App = {
   // 换身份时收掉「撤销」提示，不让老板看到管理层刚删了什么
   login(role, id) { dropUndo(); user = { role, id }; Store.saveUser(user); ui.tab = null; ui.shown = PAGE; ui.draft = null; render(); },
+  async enterGate() {
+    const btn = $('#gateBtn'), msg = $('#gateMsg');
+    btn.disabled = true; msg.textContent = '';
+    try {
+      if (await Gate.check($('#gateName').value, $('#gatePass').value)) { Gate.enter(); render(); return; }
+      msg.textContent = '用户名或密码不对';
+    } catch (e) { msg.textContent = '这个浏览器没法登录，请用新版浏览器打开 https 开头的网址'; }
+    btn.disabled = false;
+  },
+  leaveGate() { Gate.leave(); user = null; Store.saveUser(null); render(); },
   logout() { dropUndo(); user = null; Store.saveUser(null); render(); },
   tab(k) { ui.tab = k; ui.shown = PAGE; render(); window.scrollTo(0, 0); },
   showMore() { ui.shown += PAGE; render(); },

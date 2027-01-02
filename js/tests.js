@@ -627,10 +627,20 @@ test('没选老板的单，确认前会提醒', () => {
   eq(p.status, 'confirmed');
 });
 
+test('没登录时只显示登录框，看不到任何名字和账目', () => {
+  Gate.leave();
+  render();
+  const text = $('#app').textContent;
+  Gate.enter();
+  render();
+  eq([text.includes('请先登录'), /小樱|王老板|¥/.test(text), $('#app').textContent.includes('录一笔单')], [true, false, true]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
 Store.saveUser(null);
+Gate.leave();
 {
   const failed = testResults.filter((x) => !x.ok).length;
   $('#summary').textContent = failed ? `${failed} 个没通过，共 ${testResults.length} 个` : `全部通过，共 ${testResults.length} 个`;

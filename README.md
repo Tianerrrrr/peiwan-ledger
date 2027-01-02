@@ -2,7 +2,7 @@
 
 纯网页，不用安装任何东西。以后可以直接放到 GitHub Pages（`xxx.github.io`）上一直运行。
 
-**English:** A bookkeeping web app for a gaming companion club. It prices orders by companion tier, splits income between the club and the companion, and tracks prepaid customer balances and payouts, with separate views for admins, companions and customers. Plain HTML, CSS and JavaScript with no build step or dependencies; data stays in the browser. The interface is in Chinese. This is a trial version without passwords.
+**English:** A bookkeeping web app for a gaming companion club. It prices orders by companion tier, splits income between the club and the companion, and tracks prepaid customer balances and payouts, with separate views for admins, companions and customers. Plain HTML, CSS and JavaScript with no build step or dependencies; data stays in the browser. The interface is in Chinese. This is a demo: one shared login guards the page, which is not real access control.
 
 ## 截图
 图里都是示例数据。
@@ -14,6 +14,7 @@
 - `style.css`：样式（粉色主题）
 - `js/defaults.js`：第一次打开时的默认价目表和示例数据
 - `js/store.js`：数据存在哪里（现在：浏览器本地；以后接云端只改这一个文件）
+- `js/login.js`：进入网页前的登录（只存密码的校验值）
 - `js/app.js`：价格计算、三种身份的页面
 - `tests.html`、`js/tests.js`：自动测试，用浏览器打开 `tests.html` 就会运行，不会碰到真实账目
 
@@ -27,7 +28,7 @@ python3 -m http.server 8765
 然后浏览器打开 http://127.0.0.1:8765/
 
 ## 已有功能
-- 三种身份：管理层 / 陪玩 / 老板（试用版点名字进入，没有密码）
+- 三种身份：管理层 / 陪玩 / 老板（演示版先用一组共用的用户名和密码登录，再点名字进入；这只能挡住路人，不能保护真实账目）
 - 录单：选陪玩、老板、项目和数量，按陪玩等级（或专属价）自动算钱，可加多个项目、调整金额；录单时能看到老板扣完还剩多少；常做的单可以点「再来一单」；同一天记了一样的单、日期还没到或合计是负数时会先问一句
 - 陪玩的页面每单一条，只显示报单时间（提交时自动记）、玩了什么、多少局或小时，以及自己能拿多少钱；老板显示为匿名，也看不到单价、折扣、合计和余额。陪玩录的单由管理层选老板
 - 抽成：管理层设默认比例，每个陪玩也可单独设
