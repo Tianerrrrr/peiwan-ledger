@@ -592,12 +592,12 @@ test('手动改老板折扣：取消就只用于以后充的钱，确定才连�
   eq(lotsOf('b1').map((l) => l[0]), [97]);
 });
 
-test('匿名老板的单，陪玩只看到时间、项目、数量和自己的收入', () => {
+test('匿名的单，陪玩只看到时间、项目、数量和自己的收入', () => {
   const p = state.orders.find((o) => o.status === 'pending'), done = state.orders.find((o) => o.companionId === 'c2' && o.status === 'confirmed');
   Object.assign(p, { createdAt: new Date(2027, 0, 1, 21, 30).getTime(), createdBy: 'companion' });
   Object.assign(done, { note: '王老板让记的', createdBy: 'admin', promo: { id: 'ad_car', name: '每日首车', rate: 88, daily: true } });
   boss('b1').discount = 95;
-  boss('b1').anon = true;
+  p.bossId = ''; done.bossId = '';
   const pages = [], said = [], real = window.confirm;
   window.confirm = (m) => { said.push(m); return true; };
   const see = () => pages.push($('#app').textContent);
@@ -611,21 +611,12 @@ test('匿名老板的单，陪玩只看到时间、项目、数量和自己的�
     App.submitOrder(); App.repeatOrder(p.id); ui.draft.date = today(-3); App.submitOrder(); App.tab('mine'); see();
   } finally { window.confirm = real; }
   const text = [...pages, ...said].join('\n');
-  eq(['王老板', '折', '抽成', '余额', '合计', '流水', '首车', '调整金额', '× ¥', '/局'].filter((w) => text.includes(w)), []);
+  eq(['折', '抽成', '余额', '合计', '流水', '首车', '调整金额', '× ¥', '/局'].filter((w) => text.includes(w)), []);
   // 页面上出现的金额只能是他自己的收入
   const mine = state.orders.filter((o) => o.companionId === 'c2').map((o) => money(o.companionIncome));
   eq(pages[0].includes('陪玩报单：2027-01-01 21:30') && pages[0].includes('按局 3局') && pages[0].includes('¥89.25'), true);
-  eq([p.companionIncome, p.total, p.bossId, state.orders[state.orders.length - 1].bossId, said.length], [59.5, 70, 'b1', '', 1]);
+  eq([p.companionIncome, p.total, p.bossId, state.orders[state.orders.length - 1].bossId, said.length], [59.5, 70, '', '', 2]);
   eq([mine.length, pages[5].split('老板：匿名').length - 1, state.orders[state.orders.length - 1].date], [4, 4, today()]); // 每单一条，老板都是匿名
-});
-test('没选老板的单，确认前会提醒', () => {
-  const p = state.orders.find((o) => o.status === 'pending'), real = window.confirm;
-  p.bossId = '';
-  window.confirm = () => false;
-  try { App.confirmOrder(p.id); } finally { window.confirm = real; }
-  eq(p.status, 'pending');
-  App.confirmOrder(p.id);
-  eq(p.status, 'confirmed');
 });
 
 test('没登录时只显示登录框，看不到任何名字和账目', () => {
@@ -640,7 +631,7 @@ test('没登录时只显示登录框，看不到任何名字和账目', () => {
 test('陪玩知道老板就直接选，能看到名字和余额；别的钱还是看不到', () => {
   user = { role: 'companion', id: 'c1' };
   App.tab('entry');
-  App.pickBoss('b2');
+  App.draft('bossId', 'b2');
   const entry = $('#app').textContent;
   App.item(0, 'serviceId', 's_pw_ju');
   App.submitOrder();
@@ -648,32 +639,24 @@ test('陪玩知道老板就直接选，能看到名字和余额；别的钱还�
   App.range('all');
   App.tab('mine');
   const mine = $('#app').textContent;
-  eq([o.bossId, o.anon, o.status], ['b2', false, 'pending']);
+  eq([o.bossId, o.status], ['b2', 'pending']);
   eq([entry.includes('老板余额 ¥' ), mine.includes('老板：李老板')], [true, true]);
   eq(['折', '抽成', '合计', '流水', '× ¥', '/局'].filter((w) => (entry + mine).includes(w)), []);
 });
-test('陪玩选匿名，后台补了真名后陪玩那边还是匿名，改单也不会冲掉', () => {
+test('匿名的单哪边都没有名字，不扣余额也不用老板的折扣，直接确认', () => {
+  boss('b1').discount = 80;
+  const before = state.bosses.map((b) => bossBalance(b.id, true).balance), asked = [], real = window.confirm;
   user = { role: 'companion', id: 'c1' };
   App.tab('entry');
   App.item(0, 'serviceId', 's_pw_ju');
   App.submitOrder();
   const o = state.orders[state.orders.length - 1];
-  eq([o.bossId, o.anon], ['', true]);
+  const mine = orderCard(o).includes('老板：匿名');
   user = { role: 'admin' };
-  App.editOrder(o.id);
-  App.draft('bossId', 'b1');
-  App.submitOrder();
-  user = { role: 'companion', id: 'c1' };
-  eq([o.bossId, myOrderCard(o).includes('老板：匿名')], ['b1', true]);
-  App.editOrder(o.id);
-  const edit = $('#app').textContent;
-  App.itemQty(0, '2');
-  App.pickBoss('');
-  App.submitOrder();
-  eq([/老板余额/.test(edit), o.bossId, o.anon, o.total], [false, 'b1', true, 40]);
-  boss('b2').anon = true;
-  App.tab('entry');
-  eq([$('#app').textContent.includes('李老板'), $('#app').textContent.includes('王老板')], [false, true]);
+  window.confirm = (m) => { asked.push(m); return true; };
+  try { App.confirmOrder(o.id); } finally { window.confirm = real; }
+  eq([mine, orderCard(o).includes('老板 <b>匿名</b>'), o.bossId, o.total, o.companionIncome, o.status, asked.length], [true, true, '', 20, 16, 'confirmed', 0]);
+  eq(state.bosses.map((b) => bossBalance(b.id, true).balance), before);
 });
 
 // ---- 新的测试加在这一行上面 ----
