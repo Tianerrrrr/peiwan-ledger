@@ -304,7 +304,7 @@ function render() {
 
   app.innerHTML = `
     <header class="top">
-      <div class="brand">${esc(state.settings.clubName)} · 记账</div>
+      <div class="brand"><img src="art/cat.svg" alt="" width="46" height="42"><span class="puffy">${esc(state.settings.clubName)}</span><span class="brand-sub">记账</span></div>
       <div class="who">${esc(who)} <button class="link" onclick="App.logout()">切换身份</button></div>
     </header>
     <nav class="tabs">${tabs.map(([k, n]) => `<button class="${ui.tab === k ? 'on' : ''}" onclick="App.tab('${k}')">${n}</button>`).join('')}</nav>
@@ -324,7 +324,8 @@ const backupOverdue = () => state.orders.length > 0 && (state.settings.lastBacku
 function viewGate() {
   return `
     <div class="login">
-      <h1>${esc(state.settings.clubName)}</h1>
+      <img class="hero" src="art/hero.svg" alt="" width="520" height="250">
+      <h1 class="puffy">${esc(state.settings.clubName)}</h1>
       <p class="muted">记账小程序 · 请先登录</p>
       <form class="card" onsubmit="event.preventDefault(); App.enterGate()">
         <label>用户名<input id="gateName" autocomplete="username" autocapitalize="none" required></label>
@@ -339,7 +340,8 @@ function viewLogin() {
   const comps = state.companions.filter((c) => c.active);
   return `
     <div class="login">
-      <h1>${esc(state.settings.clubName)}</h1>
+      <img class="hero" src="art/hero.svg" alt="" width="520" height="250">
+      <h1 class="puffy">${esc(state.settings.clubName)}</h1>
       <p class="muted">记账小程序 · 选择你的身份</p>
       <div class="card">
         <h3>管理层</h3>
@@ -1562,6 +1564,7 @@ function undoToast(msg, undo) {
 }
 
 function toast(msg) {
+  document.querySelectorAll('.toast:not(.undo)').forEach((el) => el.remove()); // 连着出现时只留最新的，不叠在一起
   const t = document.createElement('div');
   t.className = 'toast'; t.textContent = msg;
   document.body.appendChild(t);
