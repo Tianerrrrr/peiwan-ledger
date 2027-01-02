@@ -118,8 +118,30 @@ function inRange(date) {
 }
 
 // ============ 启动 ============
+// 以前存的数据打开时自动换成新价目表和新名字；已经记下的单只换项目名，金额不动。
+// 陪玩专属价、自己加的项目和等级都保留。
+function upgradeState() {
+  if (state.settings.priceList === PRICE_LIST) return false;
+  if (state.settings.clubName === OLD_CLUB_NAME) state.settings.clubName = CLUB_NAME;
+  DEFAULT_SERVICES.forEach((n) => {
+    const s = service(n.id), fresh = JSON.parse(JSON.stringify(n));
+    if (!s) return; // 自己删掉的项目不加回来
+    if (n.mode === 'tier') fresh.prices = { ...(s.prices || {}), ...fresh.prices };
+    Object.assign(s, fresh);
+  });
+  // 新价目表没有「头牌」；还有陪玩是这个等级时先留着，免得他的单算不出价格
+  if (!state.companions.some((c) => c.tierId === 't_toupai')) state.tiers = state.tiers.filter((t) => t.id !== 't_toupai');
+  [...state.orders, ...deletedOrders()].forEach((o) => o.items.forEach((i) => {
+    const now = OLD_NAMES[i.name];
+    if (now) i.name = now;
+  }));
+  state.settings.priceList = PRICE_LIST;
+  return true;
+}
+
 function init() {
   state = Store.load();
+  if (state && upgradeState()) save();
   if (!state) {
     state = makeDefaultState();
     seedOrders();
@@ -137,6 +159,7 @@ function syncFromStore() {
   const fresh = Store.load();
   if (!fresh) return;
   state = fresh;
+  upgradeState();
   if (user && !validUser(user)) user = null;
   keepTyping(render);
 }
@@ -1192,7 +1215,7 @@ const App = {
         checkBackup(s);
       } catch (e) { alert('这个文件不是记账备份：' + e.message); return; }
       if (!confirm('导入会覆盖现在的全部数据，确定吗？')) return;
-      state = s; ui.draft = null; dropUndo(); save(); render(); toast('已导入');
+      state = s; upgradeState(); ui.draft = null; dropUndo(); save(); render(); toast('已导入');
     });
   },
   clearLedger() {

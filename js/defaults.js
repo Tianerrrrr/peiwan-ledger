@@ -1,6 +1,13 @@
 // 默认数据：第一次打开时用这里的价目表和示例数据。
 // 之后管理层在程序里改价，改的是浏览器里保存的那份，不用改这个文件。
-// 标了「待确认」的是宣传图上看不清的字，请在「价目表」页核对后修改。
+// 俱乐部发了新价目表时：改下面的价格，再把 PRICE_LIST 换成新的日期，
+// 已经在用的浏览器下次打开时会自动换成新价（会盖掉在页面上改过的同名项目）。
+const PRICE_LIST = '2027-01-01';
+const CLUB_NAME = '解忧酒馆';
+const OLD_CLUB_NAME = '悸动Club';
+// 旧价目表里的项目名 → 现在的名字
+const OLD_NAMES = { '加价单（名称待确认）': '教学单加价', '聊天（名称待确认）': '文聊', '群冠（名称待确认）': '群冠', '个签/头像': '个冠/头像单',
+  '陪练·金标': '蹭标·金标', '陪练·小国': '蹭标·小国', '陪练·大国': '蹭标·大国' };
 
 const DEFAULT_TIERS = [
   { id: 't_yule', name: '娱乐' },
@@ -10,7 +17,6 @@ const DEFAULT_TIERS = [
   { id: 't_mx30', name: '明星30' },
   { id: 't_mx35', name: '明星35' },
   { id: 't_mx40', name: '明星40' },
-  { id: 't_toupai', name: '头牌' },
 ];
 
 // 按等级定价的项目：prices 里按上面等级的顺序写
@@ -23,28 +29,24 @@ function tierPrices(arr) {
 const DEFAULT_SERVICES = [
   // ---- 娱乐区 ----
   { id: 's_yl_ju', zone: '娱乐区', name: '娱乐区 按局', unit: '局', mode: 'tier',
-    prices: tierPrices([12, 13, 16, 18, 21, 21, 21, 23]),
-    note: '头牌=明星+2/局（待确认）。娱乐/巴配/钻石段位（不含）以下的排位都按娱乐区算' },
+    prices: tierPrices([12, 13, 16, 18, 22, 22, 25]), note: '' },
   { id: 's_yl_h', zone: '娱乐区', name: '娱乐区 按小时', unit: '小时', mode: 'tier',
-    prices: tierPrices([40, 45, 55, 60, 70, 70, 70, 75.2]),
-    note: '头牌小时价看不清，暂按明星+5.2（待确认）' },
+    prices: tierPrices([45, 50, 65, 70, 85, 85, 90]), note: '' },
   // ---- 排位区 ----
   { id: 's_pw_ju', zone: '排位区', name: '排位区 按局', unit: '局', mode: 'tier',
-    prices: tierPrices([12, 15, 20, 25, 30, 35, 40, 33]),
-    note: '头牌=明星+3/局（待确认）' },
+    prices: tierPrices([12, 15, 20, 25, 30, 35, 40]), note: '钻石段位以下八折' },
   { id: 's_pw_30m', zone: '排位区', name: '排位区 按时间', unit: '半小时', mode: 'tier',
-    prices: tierPrices([25, 35, 55, 65, 75, 85, 95, 84.9]),
-    note: '时间单不收高星加价；超时10分钟多算一单。头牌价看不清（待确认）' },
+    prices: tierPrices([25, 35, 50, 60, 70, 80, 90]), note: '时间单无需加价；超时 15 分钟多算一单；钻石段位以下八折' },
   // ---- 其他区 ----
   { id: 's_tm_ju', zone: '其他区', name: '甜蜜单加价（按局）', unit: '局', mode: 'flat', price: 5.2 },
   { id: 's_tm_h', zone: '其他区', name: '甜蜜单加价（按小时）', unit: '小时', mode: 'flat', price: 13.14 },
-  { id: 's_jiajia', zone: '其他区', name: '加价单（名称待确认）', unit: '小时', mode: 'flat', price: 10 },
-  { id: 's_pl_jb', zone: '其他区', name: '陪练·金标', unit: '局', mode: 'flat', price: 20 },
-  { id: 's_pl_xg', zone: '其他区', name: '陪练·小国', unit: '局', mode: 'flat', price: 30 },
-  { id: 's_pl_dg', zone: '其他区', name: '陪练·大国', unit: '局', mode: 'flat', price: 50 },
+  { id: 's_jiajia', zone: '其他区', name: '教学单加价', unit: '小时', mode: 'flat', price: 10 },
+  { id: 's_pl_jb', zone: '其他区', name: '蹭标·金标', unit: '局', mode: 'flat', price: 20 },
+  { id: 's_pl_xg', zone: '其他区', name: '蹭标·小国', unit: '局', mode: 'flat', price: 30 },
+  { id: 's_pl_dg', zone: '其他区', name: '蹭标·大国', unit: '局', mode: 'flat', price: 50 },
   { id: 's_sy', zone: '其他区', name: '其他手游', unit: '小时', mode: 'flat', price: 45 },
   { id: 's_dy', zone: '其他区', name: '其他端游', unit: '小时', mode: 'flat', price: 60 },
-  { id: 's_liao', zone: '其他区', name: '聊天（名称待确认）', unit: '小时', mode: 'flat', price: 35 },
+  { id: 's_liao', zone: '其他区', name: '文聊', unit: '小时', mode: 'flat', price: 35 },
   { id: 's_yuliao', zone: '其他区', name: '语聊/哄睡', unit: '小时', mode: 'flat', price: 45 },
   { id: 's_yyt', zone: '其他区', name: '语音条', unit: '条', mode: 'flat', price: 10 },
   { id: 's_gd', zone: '其他区', name: '歌单', unit: '首', mode: 'flat', price: 30 },
@@ -53,18 +55,17 @@ const DEFAULT_SERVICES = [
   { id: 's_gxw1', zone: '其他区', name: '关系位·普通', unit: '月', mode: 'flat', price: 258 },
   { id: 's_gxw2', zone: '其他区', name: '关系位·情侣', unit: '月', mode: 'flat', price: 999 },
   { id: 's_hyw', zone: '其他区', name: '好友位', unit: '个', mode: 'flat', price: 1999 },
-  { id: 's_gq_d', zone: '其他区', name: '个签/头像', unit: '天', mode: 'flat', price: 30 },
-  { id: 's_gq_w', zone: '其他区', name: '个签/头像', unit: '周', mode: 'flat', price: 188 },
-  { id: 's_gq_m', zone: '其他区', name: '个签/头像', unit: '月', mode: 'flat', price: 520 },
-  { id: 's_qg_d', zone: '其他区', name: '群冠（名称待确认）', unit: '天', mode: 'flat', price: 52 },
-  { id: 's_qg_w', zone: '其他区', name: '群冠（名称待确认）', unit: '周', mode: 'flat', price: 298 },
-  { id: 's_qg_m', zone: '其他区', name: '群冠（名称待确认）', unit: '月', mode: 'flat', price: 988 },
+  { id: 's_gq_d', zone: '其他区', name: '个冠/头像单', unit: '天', mode: 'flat', price: 30 },
+  { id: 's_gq_w', zone: '其他区', name: '个冠/头像单', unit: '周', mode: 'flat', price: 188 },
+  { id: 's_gq_m', zone: '其他区', name: '个冠/头像单', unit: '月', mode: 'flat', price: 520 },
+  { id: 's_qg_d', zone: '其他区', name: '群冠', unit: '天', mode: 'flat', price: 52 },
+  { id: 's_qg_w', zone: '其他区', name: '群冠', unit: '周', mode: 'flat', price: 298 },
+  { id: 's_qg_m', zone: '其他区', name: '群冠', unit: '月', mode: 'flat', price: 988 },
   // ---- 包场区 ----
   { id: 's_bt', zone: '包场区', name: '包天（10小时）', unit: '次', mode: 'tier',
-    prices: tierPrices([399, 599, 828, 999, 1111, 1111, 1111]),
-    note: '明星三档和头牌的包场价请自己填' },
+    prices: tierPrices([399, 599, 828, 999, 1111, 1288, 1388]), note: '' },
   { id: 's_by', zone: '包场区', name: '包夜（5小时）', unit: '次', mode: 'tier',
-    prices: tierPrices([218, 308, 448, 520, 588, 588, 588]) },
+    prices: tierPrices([218, 308, 448, 520, 588, 688, 768]), note: '' },
 ];
 
 const ZONES = ['娱乐区', '排位区', '其他区', '包场区'];
@@ -81,7 +82,7 @@ function today(offsetDays = 0) {
 function makeDefaultState() {
   return {
     version: 1,
-    settings: { clubName: '悸动Club', defaultCommission: 20 },
+    settings: { clubName: CLUB_NAME, defaultCommission: 20, priceList: PRICE_LIST },
     tiers: JSON.parse(JSON.stringify(DEFAULT_TIERS)),
     services: JSON.parse(JSON.stringify(DEFAULT_SERVICES)),
     companions: [
@@ -99,7 +100,7 @@ function makeDefaultState() {
     ],
     gifts: [
       { id: 'g1', bossId: 'b1', name: '群冠 7 天', note: '首充赠送', used: false, date: today(-6) },
-      { id: 'g2', bossId: 'b1', name: '个签 1 天', note: '', used: true, date: today(-6) },
+      { id: 'g2', bossId: 'b1', name: '个冠 1 天', note: '', used: true, date: today(-6) },
     ],
     orders: [],
     _seedOrders: [

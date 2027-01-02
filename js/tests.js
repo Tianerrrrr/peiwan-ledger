@@ -407,7 +407,7 @@ test('工资表每个陪玩一行，合计和已结未结都对得上', () => {
 
 test('对账单和老板看到的余额一致，不带抽成和确认状态', () => {
   const text = statementText('b1'), lines = text.split('\n');
-  eq([lines.length, lines[1]], [6, `余额 ${money(bossBalance('b1', true).balance)}（充值 ¥1,000，消费 ¥571.28）`]);
+  eq([lines.length, lines[1]], [6, `余额 ${money(bossBalance('b1', true).balance)}（充值 ¥1,000，消费 ¥551.28）`]);
   eq(/抽成|俱乐部|待确认|已确认|陪玩/.test(text), false);
   state.bosses.push({ id: 'b9', name: '新老板', note: '' });
   eq(statementText('b9').split('\n').slice(1), ['累计消费 ¥0', '还没有单']);
@@ -472,6 +472,24 @@ test('管理层改待确认的单可以直接保存并确认，陪玩不行', ()
   eq([adminSees, p.status, p.total], [true, 'confirmed', 35]);
   App.editOrder(p.id);
   eq($('#app').innerHTML.includes('保存并确认'), false);
+});
+
+test('旧数据自动换成新价目表和新名字，旧单金额、专属价和自己加的项目不变', () => {
+  eq(upgradeState(), false);
+  delete state.settings.priceList; // 以前存的数据没有这一项
+  state.settings.clubName = OLD_CLUB_NAME;
+  state.tiers.push({ id: 't_toupai', name: '头牌' }, { id: 't_mine', name: '自己加的' });
+  const pw = service('s_pw_30m');
+  Object.assign(pw.prices, { t_mx35: 85, t_toupai: 84.9, t_mine: 66 });
+  service('s_liao').name = '聊天（名称待确认）';
+  state.services.push({ id: 's_mine', zone: '其他区', name: '自己加的项目', unit: '次', mode: 'flat', price: 7 });
+  companion('c2').overrides.s_pw_30m = 77;
+  state.orders[0].items[0].name = '陪练·金标';
+  const amounts = () => JSON.stringify(state.orders.map((o) => [o.total, o.clubIncome, o.items.map((i) => [i.unitPrice, i.subtotal])]));
+  const before = amounts();
+  eq([upgradeState(), amounts() === before], [true, true]);
+  eq([pw.prices.t_mx35, pw.prices.t_mine, service('s_liao').name, service('s_mine').price], [80, 66, '文聊', 7]);
+  eq([companion('c2').overrides.s_pw_30m, state.tiers.some((t) => t.id === 't_toupai'), state.settings.clubName, state.orders[0].items[0].name], [77, false, '解忧酒馆', '蹭标·金标']);
 });
 
 // ---- 新的测试加在这一行上面 ----
