@@ -84,6 +84,47 @@ function promoFor(d) {
   return null;
 }
 
+// ---- 折扣跟着每笔充值走 ----
+// 先充的钱先花：余额里旧的钱按旧折扣，花完才轮到后面充的。
+// 以前的充值没记折扣，就按老板现在的折扣算（老板折扣要变之前会先把它记下来，见 keepOldRates）
+const rateOf = (r) => num(r.rate) ?? discountOf(boss(r.bossId));
+// 老板还没花完的钱，按先后排：[[折扣, 剩多少], ...]。待确认的单也算花掉了，exceptId 是正在改的那张
+function lotsOf(bossId, exceptId) {
+  if (!bossId) return [];
+  const mine = state.recharges.filter((r) => r.bossId === bossId);
+  let used = state.orders.filter((o) => o.bossId === bossId && o.id !== exceptId).reduce((s, o) => s + o.total, 0)
+    - mine.filter((r) => r.amount < 0).reduce((s, r) => s + r.amount, 0); // 退款也当作花掉
+  const lots = [];
+  mine.filter((r) => r.amount > 0).sort((a, b) => a.date.localeCompare(b.date)).forEach((r) => {
+    const left = round2(r.amount - Math.max(0, used));
+    used = round2(used - r.amount);
+    if (left <= 0) return;
+    const last = lots[lots.length - 1], rate = rateOf(r);
+    if (last && last[0] === rate) last[1] = round2(last[1] + left); else lots.push([rate, left]);
+  });
+  return lots;
+}
+const lotsText = (lots) => lots.map(([rate, left]) => `${money(left)}（${discountText(rate)}）`).join('，再用 ');
+function keepOldRates(b) {
+  state.recharges.forEach((r) => { if (r.bossId === b.id && num(r.rate) === null) r.rate = discountOf(b); });
+}
+
+// 原价 original 的单要扣多少：依次用每笔钱的折扣，余额不够的部分按 own。cap 是活动折扣，更低时用它
+function payFor(original, lots, own, cap) {
+  const parts = [];
+  let rest = original;
+  for (const [r, left] of [...lots, [own, Infinity]]) {
+    const rate = Math.min(r, cap), need = round2(rest * rate / 100), all = need <= left;
+    const paid = all ? need : left, last = parts[parts.length - 1];
+    if (last && last.rate === rate) last.paid = round2(last.paid + paid); else parts.push({ rate, paid });
+    rest -= paid * 100 / rate;
+    if (all) break;
+  }
+  if (parts.length === 1) return { total: round2(original * parts[0].rate / 100), discount: parts[0].rate, parts: null };
+  const total = round2(parts.reduce((s, p) => s + p.paid, 0));
+  return { total, discount: round2(total / original * 100), parts };
+}
+
 // 把草稿算成一张完整的单（价格在下单时「拍快照」存下来，以后改价目表不会影响旧账）
 // 修改旧单时 d.snap 是当时的快照：没换陪玩就沿用原单价和抽成，没换老板就沿用原折扣。
 function snapItem(d, serviceId) {
@@ -107,13 +148,15 @@ function computeOrder(d) {
   });
   const adjust = num(d.adjust) || 0;
   const original = round2(items.reduce((s, i) => s + i.subtotal, 0) + adjust); // 原价
-  const own = d.snap && d.snap.bossId === d.bossId ? d.snap.ownDiscount : discountOf(boss(d.bossId)); // 老板自己的折扣，比如 95 = 95折
+  const kept = d.snap && d.snap.bossId === d.bossId; // 改旧单：沿用下单时的折扣和余额构成
+  const own = kept ? d.snap.ownDiscount : discountOf(boss(d.bossId)); // 老板自己的折扣，比如 95 = 95折
+  const lots = kept ? d.snap.lots : lotsOf(d.bossId, d.editingId);
+  while (!kept && lots.length && lots[lots.length - 1][0] === own) lots.pop(); // 最后一笔和 own 一样，不用单独存
   const promo = promoFor(d);
-  const discount = promo ? Math.min(own, promo.rate) : own; // 活动和老板自己的折扣不叠加，用更低的那个
-  const total = round2(original * discount / 100);                              // 实际扣老板的钱
+  const { total, discount, parts } = payFor(original, lots, own, promo ? promo.rate : 100); // 活动和老板自己的折扣不叠加，用更低的那个
   const rate = d.snap && d.snap.companionId === d.companionId ? d.snap.commissionRate : commissionOf(comp);
   const clubIncome = round2(total * rate / 100); // 按折后价抽成：俱乐部和陪玩按比例一起让利
-  return { items, adjust, original, discount, ownDiscount: own, promo, total, commissionRate: rate, clubIncome, companionIncome: round2(total - clubIncome) };
+  return { items, adjust, original, discount, ownDiscount: own, lots, parts, promo, total, commissionRate: rate, clubIncome, companionIncome: round2(total - clubIncome) };
 }
 
 // ============ 日期范围 ============
@@ -391,12 +434,15 @@ function promoSelect(d) {
         </select></label>`;
 }
 // 折扣是哪来的：活动更低时写活动名，不然就是老板自己的折扣
-const discountFrom = (o) => (o.promo && o.promo.rate <= (o.ownDiscount ?? 100) ? o.promo.name + ' ' : '');
+const discountFrom = (o) => (o.promo && !o.parts && o.promo.rate === o.discount ? o.promo.name + ' ' : '');
+
+// 一张单用了几种折扣时分开写。陪玩只看得到几折，金额会透露老板的余额
+const discountLabel = (o) => (o.parts ? o.parts.map((p) => (user.role === 'companion' ? '' : `${money(p.paid)} 按`) + discountText(p.rate)).join(' + ') : discountFrom(o) + discountText(o.discount ?? 100));
 
 function totalsHtml(o) {
   const disc = o.discount < 100
     ? `<div class="muted"><span>原价</span><span>${money(o.original)}</span></div>
-       <div class="muted"><span>${esc(discountFrom(o) || '老板')}${discountText(o.discount)}</span><span>−${money(o.original - o.total)}</span></div>` : '';
+       <div class="muted"><span>${o.parts ? '先用旧余额：' : discountFrom(o) ? '' : '老板'}${esc(discountLabel(o))}</span><span>−${money(o.original - o.total)}</span></div>` : '';
   return `${disc}<div><span>${o.discount < 100 ? '折后合计（扣老板余额）' : '合计'}</span><b>${money(o.total)}</b></div>
     <div><span>俱乐部抽成（${o.commissionRate}%）</span><b>${money(o.clubIncome)}</b></div>
     <div><span>陪玩收入</span><b>${money(o.companionIncome)}</b></div>${balanceAfterHtml(o)}`;
@@ -435,7 +481,7 @@ function orderChanges(a, b) {
     ['老板', bossName(a.bossId), bossName(b.bossId)],
     ['项目', itemsText(a), itemsText(b)],
     ['调整金额', money(a.adjust), money(b.adjust)],
-    ['折扣', discountText(a.discount ?? 100), discountText(b.discount ?? 100)],
+    ['折扣', discountLabel(a), discountLabel(b)],
     ['活动', a.promo ? a.promo.name : '无', b.promo ? b.promo.name : '无'],
     ['抽成', a.commissionRate + '%', b.commissionRate + '%'],
     ['备注', a.note || '无', b.note || '无'],
@@ -479,7 +525,7 @@ function orderCard(o, opts = {}) {
   return `<div class="order">
     <div class="order-head"><span>${esc(o.date)}</span>${st}${paid}<b>${money(o.total)}</b></div>
     <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
-    <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.discount < 100 ? `；原价 ${money(o.original)}，${esc(discountFrom(o))}${discountText(o.discount)}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
+    <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.discount < 100 ? `；原价 ${money(o.original)}，${esc(discountLabel(o))}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
     ${split}
     ${historyHtml(o)}
     ${actions ? `<div class="row">${actions}</div>` : ''}
@@ -543,7 +589,7 @@ function ordersCsv(list) {
   const rows = list.map((o) => [
     o.date, o.status === 'pending' ? '待确认' : '已确认', compName(o.companionId), bossName(o.bossId),
     itemsText(o),
-    round2(o.adjust), round2(o.original ?? o.total), discountFrom(o) + discountText(o.discount ?? 100), // 早期的单没有原价和折扣，按不打折算
+    round2(o.adjust), round2(o.original ?? o.total), discountLabel(o), // 早期的单没有原价和折扣，按不打折算
     round2(o.total), round2(o.commissionRate), round2(o.clubIncome), round2(o.companionIncome), o.settledAt ? `已结 ${o.settledAt}` : '未结', o.note,
   ]);
   return toCsv([head, ...rows]);
@@ -749,6 +795,12 @@ function bossBalance(id, withPending = false) {
 // 充值总额；里面有活动送的就写清楚
 const rechText = (bal) => money(bal.rech) + (bal.bonus ? `（含赠送 ${money(bal.bonus)}）` : '');
 
+// 余额里有几种折扣时列出来
+function mixedLots(id) {
+  const lots = lotsOf(id);
+  return lots.length > 1 ? `<small>先用 ${lotsText(lots)}</small>` : '';
+}
+
 // 余额提醒线。没充过值的老板是单次付款，不提醒。
 const lowBalanceLine = () => num(state.settings.lowBalance) ?? 100;
 function isLowBalance(id, withPending = false) {
@@ -764,6 +816,7 @@ function statementText(id) {
   return [
     `【${state.settings.clubName}】${bossName(id)} 对账单 ${today()}`,
     bal.rech ? `余额 ${money(bal.balance)}（充值 ${rechText(bal)}，消费 ${money(bal.spent)}）` : `累计消费 ${money(bal.spent)}`,
+    ...(lotsOf(id).length > 1 ? [`余额先用 ${lotsText(lotsOf(id))}`] : []),
     recent.length ? `${orders.length > 10 ? '最近 10 张单' : '全部单子'}（共 ${orders.length} 张）：` : '还没有单',
     ...recent.map((o) => `${o.date} ${compName(o.companionId)} ${o.items.map((i) => `${i.name} ${i.qty}${i.unit}`).join('、')} ${money(o.total)}`),
   ].join('\n');
@@ -844,8 +897,8 @@ function viewBosses() {
         <div class="grid4">
           <label>名字<input value="${esc(b.name)}" onchange="App.bossSet('${b.id}','name',this.value)"></label>
           <label>备注<input value="${esc(b.note)}" onchange="App.bossSet('${b.id}','note',this.value)"></label>
-          <label>折扣（95 = 95折，空着 = 不打折）<input type="number" min="1" max="100" step="0.5" value="${b.discount ?? ''}" placeholder="100" onchange="App.bossSet('${b.id}','discount',this.value)"></label>
-          <div class="balance ${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b><small>充值 ${rechText(bal)} · 消费 ${money(bal.spent)}</small>${shown.spent !== bal.spent ? `<small>待确认 ${money(shown.spent - bal.spent)}，老板看到的余额是 ${money(shown.balance)}</small>` : ''}</div>
+          <label>以后充值的折扣（95 = 95折，空着 = 不打折）<input type="number" min="1" max="100" step="0.5" value="${b.discount ?? ''}" placeholder="100" onchange="App.bossSet('${b.id}','discount',this.value)"></label>
+          <div class="balance ${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b><small>充值 ${rechText(bal)} · 消费 ${money(bal.spent)}</small>${shown.spent !== bal.spent ? `<small>待确认 ${money(shown.spent - bal.spent)}，老板看到的余额是 ${money(shown.balance)}</small>` : ''}${mixedLots(b.id)}</div>
         </div>
         <h3>充值</h3>
         ${planSelect(b.id)}
@@ -855,7 +908,7 @@ function viewBosses() {
           <input id="rNote_${b.id}" placeholder="备注">
           <button class="btn sm" onclick="App.addRecharge('${b.id}')">记充值</button>
         </div>
-        ${rs.map((r) => `<div class="line"><span>${esc(r.date)}</span><b>${money(r.amount)}</b>${r.bonus ? '<span class="badge ok">赠送</span>' : ''}<span class="muted">${esc(r.note)}</span><button class="x" onclick="App.delRecharge('${r.id}')">×</button></div>`).join('')}
+        ${rs.map((r) => `<div class="line"><span class="day">${esc(r.date)}</span><b>${money(r.amount)}</b>${r.bonus ? '<span class="badge ok">赠送</span>' : ''}<span class="muted">${esc(r.note)}</span>${r.amount > 0 ? `<label class="rate">折扣<input type="number" min="1" max="100" step="0.5" value="${rateOf(r) < 100 ? rateOf(r) : ''}" placeholder="无" onchange="App.rechargeRate('${r.id}', this.value)"></label>` : ''}<button class="x" onclick="App.delRecharge('${r.id}')">×</button></div>`).join('')}
         <h3>赠送权益</h3>
         <div class="grid3">
           <input id="gName_${b.id}" placeholder="比如：群冠 7 天">
@@ -983,7 +1036,7 @@ function viewBoss() {
     ${isLowBalance(b.id, true) ? '<p class="notice">余额不多了，需要的话请联系管理层充值。</p>' : ''}
     <section class="card">
       <div class="stats">
-        <div class="${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b></div>
+        <div class="${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b>${mixedLots(b.id)}</div>
         <div><small>累计充值</small><b>${money(bal.rech)}</b>${bal.bonus ? `<small>含赠送 ${money(bal.bonus)}</small>` : ''}</div>
         <div><small>累计消费</small><b>${money(bal.spent)}</b></div>
         <div><small>下单数</small><b>${orders.length}</b></div>
@@ -999,7 +1052,7 @@ function viewBoss() {
     </section>
     <section class="card">
       <h2>充值记录</h2>
-      ${rs.map((r) => `<div class="line"><span>${esc(r.date)}</span><b>${money(r.amount)}</b>${r.bonus ? '<span class="badge ok">赠送</span>' : ''}<span class="muted">${esc(r.note)}</span></div>`).join('') || '<p class="muted">暂无</p>'}
+      ${rs.map((r) => `<div class="line"><span class="day">${esc(r.date)}</span><b>${money(r.amount)}</b>${r.bonus ? '<span class="badge ok">赠送</span>' : ''}<span class="muted">${esc(r.note)}</span></div>`).join('') || '<p class="muted">暂无</p>'}
     </section>`;
 }
 
@@ -1049,11 +1102,13 @@ function checkBackup(s) {
     && [a.from, a.to].every((d) => !d || isDate(d)) && Array.isArray(a.discounts) && a.discounts.every((x) => x && isId(x.id) && isNum(x.rate))
     && Array.isArray(a.plans) && a.plans.every((x) => x && isId(x.id) && isNum(x.amount) && isNum(x.bonus) && optNum(x.discount))))) fail('活动设置不对');
   if (!s.bosses.every((b) => optNum(b.discount))) fail('老板的折扣不是数字');
-  if (!s.recharges.every((x) => isNum(x.amount) && isDate(x.date))) fail('充值记录的金额或日期不对');
+  if (!s.recharges.every((x) => isNum(x.amount) && isDate(x.date) && optNum(x.rate))) fail('充值记录的金额或日期不对');
   [...s.orders, ...s.deletedOrders].forEach((o) => {
     if (!isDate(o.date) || (o.settledAt && !isDate(o.settledAt))) fail('有账单的日期不对');
     if (!['total', 'clubIncome', 'companionIncome', 'commissionRate'].every((k) => isNum(o[k])) || ![o.adjust, o.original, o.discount].every(optNum)) fail('有账单的金额不对');
     if (o.history && !(Array.isArray(o.history) && o.history.every((h) => h && isNum(h.at) && Array.isArray(h.changes)))) fail('有账单的修改记录不对');
+    if ((o.lots && !(Array.isArray(o.lots) && o.lots.every((l) => Array.isArray(l) && l.length === 2 && l.every(isNum))))
+      || (o.parts && !(Array.isArray(o.parts) && o.parts.every((p) => p && isNum(p.rate) && isNum(p.paid))))) fail('有账单的折扣不对');
     if (!optNum(o.ownDiscount) || (o.promo && !(isId(o.promo.id) && isNum(o.promo.rate)))) fail('有账单的活动折扣不对');
     if (!Array.isArray(o.items) || !o.items.every((i) => i && isId(i.serviceId) && isNum(i.qty) && optNum(i.unitPrice))) fail('有账单的项目不对');
   });
@@ -1075,7 +1130,7 @@ function looksRight(d, o) {
   const used = o.promo && o.promo.daily && d.bossId && state.orders.find((x) => x.id !== d.editingId && x.date === date && x.bossId === d.bossId && x.promo && x.promo.id === o.promo.id);
   if (used && !confirm(`${bossName(d.bossId)} 在 ${date} 已经用过「${o.promo.name}」了，这个活动每天只能用一次。确定还要用吗？`)) return false;
   const twin = !d.editingId && state.orders.find((x) => x.date === date && x.companionId === d.companionId
-    && (x.bossId || '') === (d.bossId || '') && x.total === o.total && same(x) === same(o));
+    && (x.bossId || '') === (d.bossId || '') && (x.original ?? x.total) === o.original && same(x) === same(o));
   return !twin || confirm(`${date} 已经有一张一样的单了（${compName(d.companionId)}，${bossName(d.bossId)}，${money(o.total)}），确定还要再记一张吗？`);
 }
 
@@ -1192,7 +1247,7 @@ const App = {
     ui.draft = { editingId: id, date: o.date, companionId: o.companionId, bossId: o.bossId || '', adjust: o.adjust || '', note: o.note || '',
       promoId: o.promo ? o.promo.id : '',
       items: o.items.map((i) => ({ serviceId: i.serviceId, qty: i.qty })),
-      snap: { companionId: o.companionId, bossId: o.bossId || '', ownDiscount: o.ownDiscount ?? o.discount ?? 100, promo: o.promo || null, commissionRate: o.commissionRate,
+      snap: { companionId: o.companionId, bossId: o.bossId || '', ownDiscount: o.ownDiscount ?? o.discount ?? 100, lots: o.lots || [], promo: o.promo || null, commissionRate: o.commissionRate,
         items: o.items.map((i) => ({ ...i })) } };
     ui.tab = 'entry'; render(); window.scrollTo(0, 0);
   },
@@ -1238,8 +1293,14 @@ const App = {
   bossSet(id, k, v) {
     if (k === 'name') { v = v.trim(); if (!nameOk(state.bosses, v, id)) { render(); return; } }
     if (k === 'discount') { v = num(v); if (v !== null && (v <= 0 || v > 100)) { alert('折扣要在 1 到 100 之间，比如 95'); render(); return; } }
-    boss(id)[k] = v; save();
-    if (k === 'discount') { render(); toast(`已设为${discountText(discountOf(boss(id)))}，只影响以后的新单`); }
+    const b = boss(id);
+    if (k === 'discount') {
+      const left = lotsOf(id);
+      const both = left.length && confirm(`以后充的钱按${discountText(v ?? 100)}。\n现在剩的余额 ${lotsText(left)} 也一起改吗？\n点「确定」一起改，点「取消」余额保持原来的折扣。`);
+      if (both) state.recharges.forEach((r) => { if (r.bossId === id) r.rate = v ?? 100; }); else keepOldRates(b);
+    }
+    b[k] = v; save();
+    if (k === 'discount') { render(); toast('已改好，已经记下的单不变'); }
   },
   copyStatement(id) {
     const text = statementText(id);
@@ -1261,7 +1322,7 @@ const App = {
     const pick = $('#rPlan_' + bid), plan = pick && pick.value ? findPlan(pick.value) : null;
     const amt = num($('#rAmt_' + bid).value), date = $('#rDate_' + bid).value || today(), note = $('#rNote_' + bid).value.trim();
     if (!plan && (amt === null || amt === 0)) return alert('请填金额');
-    const push = (amount, text, bonus) => state.recharges.push({ id: uid('r'), bossId: bid, amount, date, note: text, ...(bonus ? { bonus: true } : {}) });
+    const push = (amount, text, bonus) => state.recharges.push({ id: uid('r'), bossId: bid, amount, date, note: text, rate: discountOf(boss(bid)), ...(bonus ? { bonus: true } : {}) });
     if (!plan) { push(amt, note); save(); render(); toast('已记充值'); return; }
     const { a, p } = plan, b = boss(bid), label = `${a.name}·${planName(p)}`;
     if ((amt || 0) !== p.amount) return alert(`「${label}」要存 ${money(p.amount)}，现在填的是 ${money(amt || 0)}。金额不一样的话，请改选「不按档位」`);
@@ -1269,14 +1330,19 @@ const App = {
     const better = p.discount && p.discount < discountOf(b); // 已经有更低的折扣就不动
     const gifts = giftList(p);
     const todo = [p.amount ? `记充值 ${money(p.amount)}` : '', p.bonus ? `送余额 ${money(p.bonus)}` : '',
-      better ? `折扣改成${discountText(p.discount)}（以后的新单）` : p.discount ? `折扣不变，现在已经是${discountText(discountOf(b))}` : '',
+      better ? `这次充的钱按${discountText(p.discount)}${lotsOf(bid).length ? `；以前剩下的先用，折扣不变：${lotsText(lotsOf(bid))}` : ''}` : p.discount ? `折扣不变，现在已经是${discountText(discountOf(b))}` : '',
       gifts.length ? `添加权益：${gifts.join('、')}` : ''].filter(Boolean);
     if (!confirm(`${b.name}，${label}：\n${todo.join('\n')}\n确定吗？`)) return;
+    if (better) { keepOldRates(b); b.discount = p.discount; }
     if (p.amount) push(p.amount, note ? `${label}，${note}` : label);
     if (p.bonus) push(p.bonus, label, true);
-    if (better) b.discount = p.discount;
     gifts.forEach((name) => state.gifts.push({ id: uid('g'), bossId: bid, name, note: label, used: false, date }));
     save(); render(); toast('已按档位记好');
+  },
+  rechargeRate(id, v) { // 单独改某一笔充值的折扣
+    const n = num(v) ?? 100;
+    if (n <= 0 || n > 100) { alert('折扣要在 1 到 100 之间，比如 95'); render(); return; }
+    state.recharges.find((r) => r.id === id).rate = n; save(); render(); toast('已改好，已经记下的单不变');
   },
   pickPlan(bid, id) {
     const plan = findPlan(id);

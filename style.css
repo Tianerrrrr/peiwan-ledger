@@ -127,6 +127,9 @@ table.price td { padding: 4px; }
 .w-unit { width: 64px; }
 .w-num { width: 74px; }
 .grid2 > *, .grid3 > *, .grid4 > *, label > input { min-width: 0; }
+.rate { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); margin: 0; }
+.day, .rate, .line b { white-space: nowrap; }
+.rate input { width: 58px; padding: 4px 6px; margin: 0; }
 .w-gifts { min-width: 220px; }
 .plan-pick { margin-bottom: 8px; }
 .w-note { font-size: 12px; color: var(--muted); }
@@ -150,6 +153,8 @@ table.price td { padding: 4px; }
   .grid3, .grid4 { grid-template-columns: 1fr 1fr; }
   input, select, label > input, label > select { font-size: 16px; }
   .card { padding: 14px 12px; }
+  .line { flex-wrap: wrap; }
+  .line .muted { flex: 1 1 110px; }
   .chip { padding: 6px 11px; }
   .rangebar input { flex: 1 1 130px; min-width: 0; }
   .tabs { scrollbar-width: none; }

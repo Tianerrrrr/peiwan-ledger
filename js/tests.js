@@ -557,6 +557,44 @@ test('新建活动、加折扣和档位', () => {
   eq(state.activities.map((x) => x.id), ['act_long', 'act_open']);
 });
 
+test('旧余额用旧折扣，花完才用新充的折扣，跨两笔时分段算', () => {
+  state.orders = []; state.recharges = []; state.gifts = [];
+  const b = boss('b1'); b.discount = 98;
+  const buy = (qty) => { ui.draft = { ...newDraft(), companionId: 'c1', bossId: 'b1', items: [{ serviceId: 's_pw_ju', qty }] }; App.submitOrder(); return state.orders[state.orders.length - 1]; };
+  App.tab('bosses'); $('#rAmt_b1').value = '200'; App.addRecharge('b1');
+  App.tab('bosses'); $('#rPlan_b1').value = 'ap_l3688'; App.pickPlan('b1', 'ap_l3688'); App.addRecharge('b1');
+  eq([b.discount, lotsOf('b1')], [95, [[98, 200], [95, 3688]]]);
+  const first = buy(5), cross = buy(15), later = buy(5);
+  eq([first.total, first.parts], [98, null]);
+  // 旧余额剩 102，抵原价 104.08；其余 195.92 按 95 折 = 186.12
+  eq([cross.original, cross.total, cross.parts], [300, 288.12, [{ rate: 98, paid: 102 }, { rate: 95, paid: 186.12 }]]);
+  eq([later.total, lotsOf('b1')], [95, [[95, 3406.88]]]);
+  user = { role: 'companion', id: 'c1' };
+  eq(discountLabel(cross), '98折 + 95折');
+  user = { role: 'admin' };
+  App.editOrder(cross.id); App.submitOrder();
+  eq([cross.total, cross.history], [288.12, undefined]);
+  App.editOrder(first.id); ui.draft.items[0].qty = 1; App.submitOrder();
+  eq([first.total, cross.total], [19.6, 288.12]);
+  checkBackup(JSON.parse(JSON.stringify(state)));
+});
+test('活动折扣不和每笔钱的折扣叠加；余额不够的部分按老板现在的折扣', () => {
+  eq(payFor(100, [[98, 50], [95, 500]], 95, 88), { total: 88, discount: 88, parts: null });
+  eq(payFor(300, [[98, 200], [95, 1000]], 95, 100).total, 291.12);
+  eq(payFor(100, [[98, 49]], 100, 100), { total: 99, discount: 99, parts: [{ rate: 98, paid: 49 }, { rate: 100, paid: 50 }] });
+  eq(payFor(-20, [[98, 49]], 100, 100).total, -19.6);
+});
+test('手动改老板折扣：取消就只用于以后充的钱，确定才连余额一起改', () => {
+  const real = window.confirm;
+  window.confirm = () => false;
+  try { App.bossSet('b1', 'discount', '90'); } finally { window.confirm = real; }
+  eq([lotsOf('b1').map((l) => l[0]), boss('b1').discount], [[100], 90]);
+  App.bossSet('b1', 'discount', '85');
+  eq(lotsOf('b1').map((l) => l[0]), [85]);
+  App.rechargeRate('r1', '97');
+  eq(lotsOf('b1').map((l) => l[0]), [97]);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();
