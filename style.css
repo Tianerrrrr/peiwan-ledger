@@ -126,6 +126,9 @@ table.price td { padding: 4px; }
 .w-name { min-width: 150px; }
 .w-unit { width: 64px; }
 .w-num { width: 74px; }
+.grid2 > *, .grid3 > *, .grid4 > *, label > input { min-width: 0; }
+.w-gifts { min-width: 220px; }
+.plan-pick { margin-bottom: 8px; }
 .w-note { font-size: 12px; color: var(--muted); }
 
 .person { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }

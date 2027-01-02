@@ -492,6 +492,71 @@ test('旧数据自动换成新价目表和新名字，旧单金额、专属价�
   eq([companion('c2').overrides.s_pw_30m, state.tiers.some((t) => t.id === 't_toupai'), state.settings.clubName, state.orders[0].items[0].name], [77, false, '解忧酒馆', '蹭标·金标']);
 });
 
+test('活动折扣和老板自己的折扣不叠加，用更低的；改旧单时沿用', () => {
+  boss('b1').discount = 95;
+  ui.draft = { ...newDraft(), companionId: 'c1', bossId: 'b1', promoId: 'ad_car', items: [{ serviceId: 's_pw_ju', qty: 5 }] };
+  App.submitOrder();
+  const o = state.orders[state.orders.length - 1];
+  eq([o.original, o.discount, o.total, o.promo.name], [100, 88, 88, '每日首车（王者4陪）']);
+  App.actSet('act_open', 'on', false);
+  App.editOrder(o.id);
+  App.submitOrder();
+  eq([o.total, o.history], [88, undefined]);
+  App.editOrder(o.id);
+  App.draft('promoId', '');
+  App.submitOrder();
+  eq([o.total, o.promo], [95, null]);
+  boss('b1').discount = 80;
+  App.actSet('act_open', 'on', true);
+  eq(computeOrder({ ...draftFor('c1', 'b1', [['s_pw_ju', 5]]), promoId: 'ad_car' }).total, 80);
+});
+test('没有活动信息的旧单改了也不变价', () => {
+  const o = findOrder('c1', 'b1');
+  o.discount = 90; o.original = 100; o.total = 90; o.clubIncome = 18; o.companionIncome = 72;
+  delete o.ownDiscount; delete o.promo;
+  App.editOrder(o.id);
+  App.submitOrder();
+  eq([o.total, o.discount, o.history], [90, 90, undefined]);
+});
+test('活动只在起止日期内、启用时能选', () => {
+  App.actSet('act_open', 'from', today(-1));
+  App.actSet('act_open', 'to', today(1));
+  const has = (n) => activeOn(today(n)).some((a) => a.id === 'act_open');
+  eq([has(-2), has(-1), has(1), has(2)], [false, true, true, false]);
+  App.actSet('act_open', 'on', false);
+  eq(has(0), false);
+});
+test('按档位记充值：加赠送余额、折扣和权益，已有更低折扣就不动', () => {
+  const pay = (id, amt) => { App.tab('bosses'); $('#rPlan_b2').value = id; App.pickPlan('b2', id); if (amt !== undefined) $('#rAmt_b2').value = amt; App.addRecharge('b2'); };
+  state.recharges = []; state.gifts = [];
+  pay('ap_o999');
+  eq([bossBalance('b2').rech, bossBalance('b2').bonus, state.gifts.map((g) => g.name)], [1099, 100, ['永久小窝', '个冠3天', '群冠3天', 'vip卡']]);
+  pay('ap_l3688');
+  eq(boss('b2').discount, 95);
+  pay('ap_o288');
+  eq(boss('b2').discount, 95);
+  const n = state.recharges.length;
+  pay('ap_l688', '600');
+  eq([state.recharges.length, alerts.length], [n, 1]);
+  pay('ap_r300');
+  eq([state.recharges.length, bossBalance('b2').bonus], [n + 1, 118.8]);
+  checkBackup(JSON.parse(JSON.stringify(state)));
+});
+test('新建活动、加折扣和档位', () => {
+  App.tab('activities');
+  $('#newActName').value = '春节活动';
+  App.actAdd();
+  const a = state.activities[state.activities.length - 1];
+  App.actNew(a.id, 'discounts');
+  App.actRow(a.id, 'discounts', a.discounts[0].id, 'rate', '85');
+  App.actRow(a.id, 'discounts', a.discounts[0].id, 'rate', '850');
+  App.actNew(a.id, 'plans');
+  App.actRow(a.id, 'plans', a.plans[0].id, 'amount', '666');
+  eq([a.name, a.discounts[0].rate, a.plans[0].amount, alerts.length], ['春节活动', 85, 666, 1]);
+  App.actRemove(a.id);
+  eq(state.activities.map((x) => x.id), ['act_long', 'act_open']);
+});
+
 // ---- 新的测试加在这一行上面 ----
 
 Store.clear();

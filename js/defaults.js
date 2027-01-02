@@ -68,6 +68,40 @@ const DEFAULT_SERVICES = [
     prices: tierPrices([218, 308, 448, 520, 588, 688, 768]), note: '' },
 ];
 
+// 预存档位和点单折扣。长期的一直有效；短期活动可以在「活动」页填起止日期、停用或新建。
+// discount：存了以后老板长期享受的折扣；bonus：额外送的余额；gifts：赠送权益，用 + 隔开
+const DEFAULT_ACTIVITIES = [
+  { id: 'act_long', name: '长期', on: true, from: '', to: '',
+    discounts: [{ id: 'ad_zuan', name: '钻石段位以下', rate: 80, daily: false }],
+    plans: [
+      { id: 'ap_l288', amount: 288, bonus: 0, discount: null, first: false, gifts: '永久小窝+排面' },
+      { id: 'ap_l688', amount: 688, bonus: 0, discount: null, first: false, gifts: '表情包9个+个冠3天+群冠1天+排面' },
+      { id: 'ap_l1588', amount: 1588, bonus: 0, discount: 98, first: false, gifts: '定制板卡+专属接待表情包+个冠12天+群冠3天' },
+      { id: 'ap_l3688', amount: 3688, bonus: 0, discount: 95, first: false, gifts: '定制礼物单+周星定制权+个冠30天+群冠7天+包含以上档位福利' },
+      { id: 'ap_l6480', amount: 6480, bonus: 0, discount: 93, first: false, gifts: '守护星自介+定制排面+定制冠卡/小卡+包含以上档位福利' },
+      { id: 'ap_l13140', amount: 13140, bonus: 0, discount: 90, first: false, gifts: '全群个冠3天+下期活动定制权+限定全群定制礼物单+专属点单群+全体陪陪语音条感谢' },
+    ] },
+  { id: 'act_open', name: '开业活动', on: true, from: '', to: '',
+    discounts: [
+      { id: 'ad_first', name: '每日首单（2陪及以上）', rate: 90, daily: true },
+      { id: 'ad_car', name: '每日首车（王者4陪）', rate: 88, daily: true },
+      { id: 'ad_post', name: '发帖95折券', rate: 95, daily: false },
+    ],
+    plans: [
+      { id: 'ap_o999', amount: 999, bonus: 100, discount: null, first: true, gifts: '永久小窝+个冠3天+群冠3天+vip卡' },
+      { id: 'ap_o288', amount: 288, bonus: 0, discount: 98, first: false, gifts: '永久小窝+定断邀请函+个冠1天' },
+      { id: 'ap_o520', amount: 520, bonus: 0, discount: null, first: false, gifts: '塔罗牌+表情包9个+群冠1天+个冠3天' },
+      { id: 'ap_o1314', amount: 1314, bonus: 0, discount: 98, first: false, gifts: '定断vip卡+板卡+包含以上档位福利' },
+      { id: 'ap_o3344', amount: 3344, bonus: 0, discount: 95, first: false, gifts: '定断守护星一周/定断板卡（二选一）+专属接待表情包+包含以上档位福利' },
+      { id: 'ap_o5200', amount: 5200, bonus: 0, discount: 93, first: false, gifts: '定断守护星一周×2+定断板卡+定制礼物单+周星定制冠名权+包含以上档位福利' },
+      { id: 'ap_o13140', amount: 13140, bonus: 0, discount: 90, first: false, gifts: '永久95折+专属点单小群+全员感谢+任意定断卡+定制排面+包含以上档位福利' },
+      { id: 'ap_r300', amount: 0, bonus: 18.8, discount: null, first: false, gifts: '', name: '发帖浏览量满300' },
+      { id: 'ap_r1000', amount: 0, bonus: 28.8, discount: null, first: false, gifts: '', name: '发帖浏览量满1000' },
+      { id: 'ap_r3000', amount: 0, bonus: 52, discount: null, first: false, gifts: '', name: '发帖浏览量满3000' },
+      { id: 'ap_r5000', amount: 0, bonus: 88, discount: null, first: false, gifts: '', name: '发帖浏览量满5000' },
+    ] },
+];
+
 const ZONES = ['娱乐区', '排位区', '其他区', '包场区'];
 
 function today(offsetDays = 0) {
