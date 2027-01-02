@@ -1,47 +1,104 @@
-# 陪玩俱乐部记账（试用版）
+# 陪玩俱乐部记账（演示版）
 
-纯网页，不用安装任何东西。以后可以直接放到 GitHub Pages（`xxx.github.io`）上一直运行。
+给陪玩俱乐部用的记账网页：陪玩报单，管理层审核，自动算好价格、折扣、抽成、工资和老板余额。手机和电脑都能用，不用安装。
 
-**English:** A bookkeeping web app for a gaming companion club. It prices orders by companion tier, splits income between the club and the companion, and tracks prepaid customer balances and payouts, with separate views for admins, companions and customers. Plain HTML, CSS and JavaScript with no build step or dependencies; data stays in the browser. The interface is in Chinese. This is a demo: one shared login guards the page, which is not real access control.
+**在线演示：** https://tianerrrrr.github.io/peiwan-ledger/ （需要用户名和密码，请向作者要）
+
+[English](#english) · [怎么用](#怎么用) · [功能](#功能) · [钱是怎么算的](#钱是怎么算的) · [数据和安全](#数据和安全) · [给开发者](#给开发者)
 
 ## 截图
 图里都是示例数据。
 
-<img src="docs/summary.jpg" alt="电脑上的汇总页：流水趋势和每个陪玩的未结工资" width="560"> <img src="docs/orders-mobile.jpg" alt="手机上的账单页：筛选、搜索和导出" width="200">
+<img src="docs/summary.jpg" alt="管理层的汇总页：流水趋势和每个陪玩的未结工资" width="640">
 
-## 文件说明
-- `index.html`：页面入口
-- `style.css`：样式（粉色主题）
-- `js/defaults.js`：第一次打开时的默认价目表和示例数据
-- `js/store.js`：数据存在哪里（现在：浏览器本地；以后接云端只改这一个文件）
-- `js/login.js`：进入网页前的登录（只存密码的校验值）
-- `js/app.js`：价格计算、三种身份的页面
-- `tests.html`、`js/tests.js`：自动测试，用浏览器打开 `tests.html` 就会运行，不会碰到真实账目
+| 管理层：账单 | 陪玩：我的单 | 老板：我的账 |
+| --- | --- | --- |
+| <img src="docs/orders-mobile.jpg" alt="管理层在手机上看账单" width="220"> | <img src="docs/companion-mobile.jpg" alt="陪玩看自己的单，老板显示为匿名" width="220"> | <img src="docs/customer-mobile.jpg" alt="老板看自己的余额和消费" width="220"> |
 
-## 本机预览
-在这个文件夹里运行：
+## 三种身份
+「老板」指点单的客人。
+
+| | 能做什么 | 看不到什么 |
+| --- | --- | --- |
+| **管理层** | 录单、审核、改单、记充值、结工资、看汇总，改价目表和活动 | — |
+| **陪玩** | 报单；看自己的每张单、报单时间和收入 | 老板是谁、单价、折扣、合计、余额，别的陪玩的单 |
+| **老板** | 看自己的余额、消费、充值记录和赠送权益 | 抽成、陪玩收入、修改记录、已删除的单，别的老板的账 |
+
+## 怎么用
+1. **登录**后选一个身份，右上角可以随时切换。
+2. **陪玩报单**：选项目、填数量就能提交。日期和时间按提交的那一刻自动记。
+3. **管理层审核**：在「账单」里点「改」，选好是哪位老板，再点「保存并确认」。确认后才算进工资和汇总。
+4. **老板充值**：在「老板」页选预存档位，赠送余额、折扣和权益会一次加好；不按档位也可以只记金额。
+5. **发工资**：在「汇总」里选日期，可以导出工资表，再点「全部结清」。
+6. **对账**：在「老板」页点「复制对账单」，直接发给老板。
+
+第一次打开是示例数据。要记自己的账，先到「设置」里点「清空所有账目」。
+
+## 功能
+
+**录单和审核**
+- 按陪玩等级或专属价自动算钱，一张单可以有多个项目，也可以调整金额
+- 常做的单点「再来一单」；待确认的单可以全部确认
+- 记了一样的单、日期还没到、合计是负数、没选老板时，会先问一句
+- 确认前，陪玩可以自己改或撤回
+
+**改错和找回**
+- 改过的单留有修改记录：什么时候改的、从多少改成多少，只有管理层看得到
+- 删掉的单放进「已删除的单」，随时可以恢复；删掉充值或权益后，10 秒内可以撤销
+- 工资已结的单要先撤销才能改
+
+**账单、汇总和工资**
+- 按日期、陪玩、老板、状态筛选，也可以搜索
+- 按陪玩、老板、日期汇总，带流水趋势图
+- 账单和工资表都能导出成 Excel 能打开的表格（CSV）
+
+**老板和活动**
+- 充值、余额、赠送权益；余额低于设定的金额会提醒
+- 预存档位和点单折扣都能自己改；节日活动可以新建，填好起止日期，到期自动停
+
+**价目表**
+- 等级、项目和价格都能在网页里改，改价不影响已经记下的单
+
+## 钱是怎么算的
+- **合计** =（单价 × 数量 + 调整金额）× 折扣
+- **俱乐部收入** = 合计 × 抽成比例，剩下的是**陪玩收入**。默认抽成在「设置」里改，也可以给某个陪玩单独设。
+- **折扣跟着每笔充值走**：先充的先花，旧余额用旧折扣，花完才用新充的。例如余额剩 ¥200 是 98 折，又充了一笔 95 折，这时来一张原价 ¥300 的单：¥200 抵掉原价 ¥204.08，剩下的 ¥95.92 按 95 折是 ¥91.12，一共扣 ¥291.12。
+- **活动折扣不叠加**：和老板自己的折扣比，哪个低用哪个。
+- **旧单不变**：价格、折扣和抽成在下单时就存下来，以后改价不影响。
+- **待确认的单**：老板自己的页面会马上算进余额；管理层看到的余额、工资和汇总要确认后才算。
+
+## 数据和安全
+- **数据只存在当前这个浏览器里**，换手机、换浏览器都看不到，不同的人之间也不会同步。
+- 请定期在「设置」里导出备份，超过 7 天没备份会提醒。导入前会检查文件，有问题的不会覆盖现有数据。
+- **登录只适合演示。** 代码是公开的，懂技术的人可以绕过登录，登录后也能切换成任何身份，所以不要存真实的老板和账目。
+- 正式使用需要把数据放到云端，并给每个人单独的账号。这部分还没做。
+
+## 给开发者
+纯 HTML / CSS / JavaScript，没有依赖，不用构建。在这个文件夹里运行：
 
 ```bash
 python3 -m http.server 8765
 ```
 
-然后浏览器打开 http://127.0.0.1:8765/
+然后打开 http://127.0.0.1:8765/ 。自动测试在 http://127.0.0.1:8765/tests.html ，打开就会运行，不会碰到账目。
 
-## 已有功能
-- 三种身份：管理层 / 陪玩 / 老板（演示版先用一组共用的用户名和密码登录，再点名字进入；这只能挡住路人，不能保护真实账目）
-- 录单：选陪玩、老板、项目和数量，按陪玩等级（或专属价）自动算钱，可加多个项目、调整金额；录单时能看到老板扣完还剩多少；常做的单可以点「再来一单」；同一天记了一样的单、日期还没到或合计是负数时会先问一句
-- 陪玩的页面每单一条，只显示报单时间（提交时自动记）、玩了什么、多少局或小时，以及自己能拿多少钱；老板显示为匿名，也看不到单价、折扣、合计和余额。陪玩录的单由管理层选老板
-- 抽成：管理层设默认比例，每个陪玩也可单独设
-- 陪玩录的单需要管理层确认才算数，可以一张张确认，也可以全部确认，改完还能直接「保存并确认」；确认前陪玩可以自己改或撤回
-- 陪玩工资：每张单可以标记已结/未结，也可以在汇总里按日期一次结清，还能导出工资表（CSV）；已结的单要先撤销才能改
-- 老板：余额（充值 − 已确认消费）、充值记录、赠送权益（手动录入，可标记已使用）；余额低于设定的金额会提醒；老板自己的页面会马上显示刚报的单并算进余额，改过的单只显示最新内容，看不到已删除的单；管理层可以一键复制对账单，发给老板
-- 账单：按日期、陪玩、老板、状态筛选，也可以搜索；可以把筛选出来的单导出成 Excel 能打开的表格（CSV）
-- 改过的单会留下修改记录：什么时候改的、哪里从多少改成多少，只有管理层看得到
-- 删掉的单会放进「已删除的单」，随时可以恢复；删掉充值记录或赠送权益后，10 秒内可以撤销
-- 汇总：按陪玩、按老板、按日期，可选今天/昨天/本周/本月/上月/全部/自选日期，带流水趋势图
-- 价目表、等级都能在程序里改；改价不影响已经记下的旧单（修改旧单时也沿用当时的价格，需要时可以手动按现价重算）
-- 折扣跟着每笔充值走：先充的先花，旧余额用旧折扣，花完才用新充的；一张单跨两笔时分段算
-- 活动：预存档位（自动加赠送余额、折扣和权益）和点单折扣都能自己改；节日活动可以新建，填好起止日期，到期自动停
-- 俱乐部出了新价目表时，打开页面自动换成新价；旧单金额、陪玩专属价和自己加的项目不变
-- 同一个浏览器里开几个标签页时，数据会自动同步，不会互相覆盖
-- 设置里可以导出/导入备份；导入前会检查文件，有问题的文件不会覆盖现有数据；超过 7 天没备份会提醒；数据万一损坏，原始内容会留一份，可以下载；存储空间满了没存进去时会提示
+| 文件 | 内容 |
+| --- | --- |
+| `index.html`、`style.css` | 页面入口和样式 |
+| `js/defaults.js` | 默认价目表、活动和示例数据 |
+| `js/store.js` | 数据的读取和保存，现在用浏览器的 localStorage |
+| `js/login.js` | 演示用的登录，只存密码的校验值 |
+| `js/app.js` | 价格计算和所有页面 |
+| `tests.html`、`js/tests.js` | 自动测试 |
+
+**换新价目表**：改 `js/defaults.js` 里的价格，再把 `PRICE_LIST` 改成新的日期。用过的浏览器下次打开会自动换成新价，在网页上改过的同名项目会被盖掉；旧单金额、陪玩专属价和自己加的项目不变。
+
+## English
+A bookkeeping web app for a gaming companion club. Companions report orders, admins review them, and the app works out prices, discounts, commission, payouts and prepaid customer balances.
+
+- **Three views.** Admins manage everything. Companions see only their own orders and pay, with customers shown as anonymous. Customers see their own balance and spending.
+- **Discounts follow each top-up.** The oldest balance is spent first at its own rate, and an order that spans two top-ups is split.
+- **Mistakes are recoverable.** Edits are logged for admins and deleted orders can be restored.
+- **No build step or dependencies.** Plain HTML, CSS and JavaScript, with browser-based tests in `tests.html`.
+
+This is a demo. Data stays in the browser, and the shared login is not real access control. The interface is in Chinese.
