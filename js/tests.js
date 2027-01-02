@@ -569,9 +569,6 @@ test('旧余额用旧折扣，花完才用新充的折扣，跨两笔时分段�
   // 旧余额剩 102，抵原价 104.08；其余 195.92 按 95 折 = 186.12
   eq([cross.original, cross.total, cross.parts], [300, 288.12, [{ rate: 98, paid: 102 }, { rate: 95, paid: 186.12 }]]);
   eq([later.total, lotsOf('b1')], [95, [[95, 3406.88]]]);
-  user = { role: 'companion', id: 'c1' };
-  eq(discountLabel(cross), '98折 + 95折');
-  user = { role: 'admin' };
   App.editOrder(cross.id); App.submitOrder();
   eq([cross.total, cross.history], [288.12, undefined]);
   App.editOrder(first.id); ui.draft.items[0].qty = 1; App.submitOrder();
@@ -593,6 +590,41 @@ test('手动改老板折扣：取消就只用于以后充的钱，确定才连�
   eq(lotsOf('b1').map((l) => l[0]), [85]);
   App.rechargeRate('r1', '97');
   eq(lotsOf('b1').map((l) => l[0]), [97]);
+});
+
+test('陪玩只看到时间、项目、数量和自己的收入，看不到老板、单价、折扣和合计', () => {
+  const p = state.orders.find((o) => o.status === 'pending'), done = state.orders.find((o) => o.companionId === 'c2' && o.status === 'confirmed');
+  Object.assign(p, { createdAt: new Date(2027, 0, 1, 21, 30).getTime(), createdBy: 'companion' });
+  Object.assign(done, { note: '王老板让记的', createdBy: 'admin', promo: { id: 'ad_car', name: '每日首车', rate: 88, daily: true } });
+  boss('b1').discount = 95;
+  const pages = [], said = [], real = window.confirm;
+  window.confirm = (m) => { said.push(m); return true; };
+  const see = () => pages.push($('#app').textContent);
+  try {
+    user = { role: 'companion', id: 'c2' };
+    App.tab('mine'); see();
+    App.editOrder(p.id); see();
+    App.itemQty(0, '2'); see();
+    App.submitOrder(); see();
+    App.repeatOrder(p.id); see();
+    App.submitOrder(); App.repeatOrder(p.id); ui.draft.date = today(-3); App.submitOrder(); App.tab('mine'); see();
+  } finally { window.confirm = real; }
+  const text = [...pages, ...said].join('\n');
+  eq(['王老板', '李老板', '折', '抽成', '余额', '合计', '流水', '首车', '调整金额', '× ¥', '/局'].filter((w) => text.includes(w)), []);
+  // 页面上出现的金额只能是他自己的收入
+  const mine = state.orders.filter((o) => o.companionId === 'c2').map((o) => money(o.companionIncome));
+  eq(pages[0].includes('陪玩报单：2027-01-01 21:30') && pages[0].includes('按局 3局') && pages[0].includes('¥89.25'), true);
+  eq([p.companionIncome, p.total, p.bossId, state.orders[state.orders.length - 1].bossId, said.length], [59.5, 70, 'b1', '', 1]);
+  eq([mine.length, pages[5].split('老板：匿名').length - 1, state.orders[state.orders.length - 1].date], [4, 4, today()]); // 每单一条，老板都是匿名
+});
+test('没选老板的单，确认前会提醒', () => {
+  const p = state.orders.find((o) => o.status === 'pending'), real = window.confirm;
+  p.bossId = '';
+  window.confirm = () => false;
+  try { App.confirmOrder(p.id); } finally { window.confirm = real; }
+  eq(p.status, 'pending');
+  App.confirmOrder(p.id);
+  eq(p.status, 'confirmed');
 });
 
 // ---- 新的测试加在这一行上面 ----

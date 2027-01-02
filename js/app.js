@@ -348,17 +348,18 @@ function newDraft() {
 }
 
 function serviceOptions(d, selected) {
+  const priced = user.role === 'admin'; // 陪玩只看得到项目名和单位
   const comp = companion(d.companionId);
   const old = snapItem(d, selected);
   // 旧单里的项目可能已经从价目表删掉了，补一个选项，不然下拉框会变成空白
-  const gone = old && !service(selected) ? `<option value="${esc(selected)}" selected>${esc(old.name)} · ${money(old.unitPrice)}/${esc(old.unit)}（已从价目表删除）</option>` : '';
+  const gone = old && !service(selected) ? `<option value="${esc(selected)}" selected>${esc(old.name)} · ${priced ? money(old.unitPrice) + '/' : ''}${esc(old.unit)}（已从价目表删除）</option>` : '';
   return gone + ZONES.map((z) => {
     const list = state.services.filter((s) => s.zone === z);
     if (!list.length) return '';
     return `<optgroup label="${z}">${list.map((s) => {
       const kept = snapItem(d, s.id);
       const p = kept ? kept.unitPrice : unitPriceFor(comp, s);
-      return `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${esc(s.name)} · ${p === null ? '未定价' : money(p) + '/' + esc(s.unit)}</option>`;
+      return `<option value="${s.id}" ${s.id === selected ? 'selected' : ''}>${esc(s.name)} · ${!priced ? esc(s.unit) : p === null ? '未定价' : money(p) + '/' + esc(s.unit)}</option>`;
     }).join('')}</optgroup>`;
   }).join('');
 }
@@ -378,16 +379,16 @@ function viewEntry() {
   return `
     <section class="card">
       <h2>${d.editingId ? '修改这张单' : '录一笔单'}</h2>
-      ${!isAdmin ? '<p class="hint">你录的单要管理层确认后才算进账。</p>' : ''}
-      ${d.snap ? '<p class="hint">这张单沿用当时的价格、折扣和抽成；换陪玩或老板会按新的人重算。<button class="link" onclick="App.repriceDraft()">按现在的价格重算</button></p>' : ''}
+      ${!isAdmin ? '<p class="hint">玩完请及时报单：日期和时间按提交的那一刻自动记，管理层审核后才算进账。是哪位老板由管理层来选，需要的话可以写在备注里。</p>' : ''}
+      ${d.snap && isAdmin ? '<p class="hint">这张单沿用当时的价格、折扣和抽成；换陪玩或老板会按新的人重算。<button class="link" onclick="App.repriceDraft()">按现在的价格重算</button></p>' : ''}
       <div class="grid2">
-        <label>日期<input type="date" value="${esc(d.date)}" onchange="App.draft('date', this.value)"></label>
+        ${isAdmin ? `<label>日期<input type="date" value="${esc(d.date)}" onchange="App.draft('date', this.value)"></label>` : ''}
         <label>陪玩${compSelect}</label>
-        <label>老板<select onchange="App.draft('bossId', this.value)">
+        ${isAdmin ? `<label>老板<select onchange="App.draft('bossId', this.value)">
           <option value="">未登记老板</option>
           ${state.bosses.map((b) => `<option value="${b.id}" ${b.id === d.bossId ? 'selected' : ''}>${esc(b.name)}${discountOf(b) < 100 ? `（${discountText(discountOf(b))}）` : ''}</option>`).join('')}
         </select></label>
-        ${promoSelect(d)}
+        ${promoSelect(d)}` : ''}
       </div>
 
       <h3>项目</h3>
@@ -400,15 +401,15 @@ function viewEntry() {
               <option value="">选择项目</option>${serviceOptions(d, it.serviceId)}
             </select>
             <div class="qty"><input type="number" min="0" step="0.5" inputmode="decimal" value="${esc(it.qty)}" oninput="App.itemQty(${i}, this.value)"><span>${it.serviceId ? esc(li.unit) : ''}</span></div>
-            <div class="sub" id="sub${i}">${li.unitPrice === null ? (it.serviceId ? '<span class="warn">没定价</span>' : '') : money(li.subtotal)}</div>
+            <div class="sub" id="sub${i}">${li.unitPrice === null ? (it.serviceId ? '<span class="warn">没定价</span>' : '') : isAdmin ? money(li.subtotal) : ''}</div>
             <button class="x" title="删掉这一项" onclick="App.removeItem(${i})">×</button>
-          </div>${svc && svc.note ? `<div class="hint item-note">${esc(svc.note)}</div>` : ''}`;
+          </div>${svc && svc.note && isAdmin ? `<div class="hint item-note">${esc(svc.note)}</div>` : ''}`;
         }).join('')}
       </div>
       <button class="btn ghost" onclick="App.addItem()">+ 再加一项（比如甜蜜单加价）</button>
 
       <div class="grid2">
-        <label>调整金额（优惠填负数）<input type="number" step="0.01" inputmode="decimal" value="${esc(d.adjust)}" oninput="App.draftQuiet('adjust', this.value)"></label>
+        ${isAdmin ? `<label>调整金额（优惠填负数）<input type="number" step="0.01" inputmode="decimal" value="${esc(d.adjust)}" oninput="App.draftQuiet('adjust', this.value)"></label>` : ''}
         <label>备注<input type="text" value="${esc(d.note)}" oninput="App.draftQuiet('note', this.value)" placeholder="可不填"></label>
       </div>
 
@@ -436,10 +437,11 @@ function promoSelect(d) {
 // 折扣是哪来的：活动更低时写活动名，不然就是老板自己的折扣
 const discountFrom = (o) => (o.promo && !o.parts && o.promo.rate === o.discount ? o.promo.name + ' ' : '');
 
-// 一张单用了几种折扣时分开写。陪玩只看得到几折，金额会透露老板的余额
-const discountLabel = (o) => (o.parts ? o.parts.map((p) => (user.role === 'companion' ? '' : `${money(p.paid)} 按`) + discountText(p.rate)).join(' + ') : discountFrom(o) + discountText(o.discount ?? 100));
+// 一张单用了几种折扣时分开写
+const discountLabel = (o) => (o.parts ? o.parts.map((p) => `${money(p.paid)} 按${discountText(p.rate)}`).join(' + ') : discountFrom(o) + discountText(o.discount ?? 100));
 
 function totalsHtml(o) {
+  if (user.role !== 'admin') return `<div><span>预计我能拿到（以管理层确认为准）</span><b>${money(o.companionIncome)}</b></div>`;
   const disc = o.discount < 100
     ? `<div class="muted"><span>原价</span><span>${money(o.original)}</span></div>
        <div class="muted"><span>${o.parts ? '先用旧余额：' : discountFrom(o) ? '' : '老板'}${esc(discountLabel(o))}</span><span>−${money(o.original - o.total)}</span></div>` : '';
@@ -465,7 +467,7 @@ function refreshTotals() {
   const o = computeOrder(ui.draft);
   o.items.forEach((li, i) => {
     const el = $('#sub' + i);
-    if (el && li.unitPrice !== null) el.textContent = money(li.subtotal);
+    if (el && li.unitPrice !== null && user.role === 'admin') el.textContent = money(li.subtotal);
   });
   const t = $('#totals');
   if (t) t.innerHTML = totalsHtml(o);
@@ -493,6 +495,11 @@ function timeText(ms) {
   const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+// 报单时间：登记的人点提交的那一刻，自动记，改单也不会变
+function reportedAt(o) {
+  const ms = num(o.createdAt);
+  return ms ? `${o.createdBy === 'companion' ? '陪玩报单' : '管理层登记'}：${timeText(ms)}` : '';
+}
 function historyHtml(o) {
   const list = o.history || []; // 以前的单没有这一项
   if (user.role !== 'admin' || !list.length) return '';
@@ -501,7 +508,22 @@ function historyHtml(o) {
 }
 
 // ============ 订单列表（共用） ============
+// 陪玩看到的单：每玩一单单独一条，写报单时间、玩了什么、多少，自己拿多少钱；老板一律写「匿名」。
+// 老板是谁、单价、折扣、合计都不能出现在这里。管理层录的单，备注里可能写了老板，也不显示
+function myOrderCard(o) {
+  const pending = o.status === 'pending';
+  return `<div class="order">
+    <div class="order-head"><span>${esc(o.date)}</span>${pending ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>'}${o.settledAt ? `<span class="badge">工资已结 ${esc(o.settledAt)}</span>` : ''}<b>${money(o.companionIncome)}</b></div>
+    <div>${o.items.map((i) => `${esc(i.name)} ${i.qty}${esc(i.unit)}`).join('；')} · 老板：匿名</div>
+    <div class="muted small">${reportedAt(o)}</div>
+    ${o.note && o.createdBy === 'companion' ? `<div class="muted small">备注：${esc(o.note)}</div>` : ''}
+    <div class="row">${pending ? `<button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
+      <button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>` : ''}<button class="btn sm ghost" onclick="App.repeatOrder('${o.id}')">再来一单</button></div>
+  </div>`;
+}
+
 function orderCard(o, opts = {}) {
+  if (user.role === 'companion') return myOrderCard(o);
   const st = opts.showStatus === false ? '' : o.status === 'pending' ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>';
   const paid = o.settledAt && opts.showSplit !== false ? `<span class="badge">工资已结 ${esc(o.settledAt)}</span>` : '';
   const items = o.items.map((i) => `${esc(i.name)} ${i.qty}${esc(i.unit)} × ${money(i.unitPrice)}`).join('；');
@@ -517,9 +539,6 @@ function orderCard(o, opts = {}) {
       : `<button class="btn sm ghost" onclick="App.settleOrder('${o.id}', ${!o.settledAt})">${o.settledAt ? '撤销已结' : '结工资'}</button>`}
       <button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
       <button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">删</button>`;
-  } else if (user.role === 'companion' && o.status === 'pending') {
-    actions = `<button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
-      <button class="btn sm danger" onclick="App.deleteOrder('${o.id}')">撤回</button>`;
   }
   if (user.role !== 'boss' && !opts.deleted) actions += `<button class="btn sm ghost" onclick="App.repeatOrder('${o.id}')">再来一单</button>`;
   return `<div class="order">
@@ -527,6 +546,7 @@ function orderCard(o, opts = {}) {
     <div>陪玩 <b>${esc(compName(o.companionId))}</b> · 老板 <b>${esc(bossName(o.bossId))}</b></div>
     <div class="muted small">${items}${o.adjust ? `；调整 ${money(o.adjust)}` : ''}${o.discount < 100 ? `；原价 ${money(o.original)}，${esc(discountLabel(o))}` : ''}${o.note ? `；备注：${esc(o.note)}` : ''}</div>
     ${split}
+    ${user.role === 'admin' ? `<div class="muted small">${reportedAt(o)}</div>` : ''}
     ${historyHtml(o)}
     ${actions ? `<div class="row">${actions}</div>` : ''}
   </div>`;
@@ -585,9 +605,9 @@ function csvCell(v) {
 }
 
 function ordersCsv(list) {
-  const head = ['日期', '状态', '陪玩', '老板', '项目', '调整金额', '原价', '折扣', '合计', '抽成比例（%）', '俱乐部收入', '陪玩收入', '工资', '备注'];
+  const head = ['日期', '报单时间', '状态', '陪玩', '老板', '项目', '调整金额', '原价', '折扣', '合计', '抽成比例（%）', '俱乐部收入', '陪玩收入', '工资', '备注'];
   const rows = list.map((o) => [
-    o.date, o.status === 'pending' ? '待确认' : '已确认', compName(o.companionId), bossName(o.bossId),
+    o.date, num(o.createdAt) ? timeText(o.createdAt) : '', o.status === 'pending' ? '待确认' : '已确认', compName(o.companionId), bossName(o.bossId),
     itemsText(o),
     round2(o.adjust), round2(o.original ?? o.total), discountLabel(o), // 早期的单没有原价和折扣，按不打折算
     round2(o.total), round2(o.commissionRate), round2(o.clubIncome), round2(o.companionIncome), o.settledAt ? `已结 ${o.settledAt}` : '未结', o.note,
@@ -1007,15 +1027,12 @@ function viewMine() {
   const mine = state.orders.filter((o) => o.companionId === user.id && inRange(o.date));
   const ok = sumOrders(mine.filter((o) => o.status === 'confirmed'));
   const pend = mine.filter((o) => o.status === 'pending');
-  const c = companion(user.id);
   return `
     <section class="card">
       <h2>我的单</h2>
-      <p class="muted">等级：${esc(tierName(c.tierId))} · 俱乐部抽成 ${commissionOf(c)}%</p>
       ${rangeBar()}
       <div class="stats">
         <div><small>已确认单数</small><b>${ok.n}</b></div>
-        <div><small>流水</small><b>${money(ok.total)}</b></div>
         <div><small>我的收入</small><b>${money(ok.comp)}</b></div>
         <div><small>还没结的工资</small><b>${money(unpaidTotal(mine))}</b></div>
         <div><small>待确认</small><b>${pend.length}</b></div>
@@ -1123,15 +1140,16 @@ function settledBlocked(id) {
 
 // 常见的报错先问一句，确定没错还是可以照记
 function looksRight(d, o) {
+  const isAdmin = user.role === 'admin'; // 给陪玩的提示里不能有老板和合计
   const date = d.date || today();
   const same = (x) => JSON.stringify(x.items.map((i) => [i.serviceId, i.qty]));
   if (date > today() && !confirm(`日期 ${date} 还没到，确定没填错吗？`)) return false;
-  if (o.total < 0 && !confirm(`合计是负数（${money(o.total)}），确定调整金额没填错吗？`)) return false;
-  const used = o.promo && o.promo.daily && d.bossId && state.orders.find((x) => x.id !== d.editingId && x.date === date && x.bossId === d.bossId && x.promo && x.promo.id === o.promo.id);
+  if (o.total < 0 && !confirm(`合计是负数${isAdmin ? `（${money(o.total)}）` : ''}，确定调整金额没填错吗？`)) return false;
+  const used = isAdmin && o.promo && o.promo.daily && d.bossId && state.orders.find((x) => x.id !== d.editingId && x.date === date && x.bossId === d.bossId && x.promo && x.promo.id === o.promo.id);
   if (used && !confirm(`${bossName(d.bossId)} 在 ${date} 已经用过「${o.promo.name}」了，这个活动每天只能用一次。确定还要用吗？`)) return false;
   const twin = !d.editingId && state.orders.find((x) => x.date === date && x.companionId === d.companionId
     && (x.bossId || '') === (d.bossId || '') && (x.original ?? x.total) === o.original && same(x) === same(o));
-  return !twin || confirm(`${date} 已经有一张一样的单了（${compName(d.companionId)}，${bossName(d.bossId)}，${money(o.total)}），确定还要再记一张吗？`);
+  return !twin || confirm(`${date} 已经有一张一样的单了${isAdmin ? `（${compName(d.companionId)}，${bossName(d.bossId)}，${money(o.total)}）` : ''}，确定还要再记一张吗？`);
 }
 
 // 名字不能空；重名时先问一句，免得录单时选错人
@@ -1162,6 +1180,8 @@ const App = {
   cancelEdit() { ui.draft = newDraft(); ui.tab = 'orders'; render(); },
   submitOrder(andConfirm = false) { // andConfirm：管理层改完待确认的单，顺手确认
     const d = ui.draft;
+    // 陪玩报单的日期就是提交当天，不能自己挑；改单时保持原来的日期
+    if (user.role === 'companion' && !d.editingId) d.date = today();
     if (!d.companionId) return alert('请选择陪玩');
     const items = d.items.filter((i) => i.serviceId);
     if (!items.length) return alert('请至少选一个项目');
@@ -1181,7 +1201,7 @@ const App = {
         createdBy: user.role, createdAt: Date.now(), ...base });
     }
     save();
-    const msg = d.editingId ? (andConfirm ? '已保存并确认' : '已保存修改') : user.role === 'admin' ? `已记下：${money(o.total)}` : `已提交，等管理层确认：${money(o.total)}`;
+    const msg = d.editingId ? (andConfirm ? '已保存并确认' : '已保存修改') : user.role === 'admin' ? `已记下：${money(o.total)}` : '已提交，等管理层确认';
     const keep = d.editingId ? null : { companionId: d.companionId, bossId: d.bossId, date: d.date };
     ui.draft = newDraft();
     if (keep) Object.assign(ui.draft, keep); // 连续录单时保留陪玩/老板/日期
@@ -1202,10 +1222,14 @@ const App = {
     download(`工资表-${rangeName()}.csv`, payrollCsv(confirmedInRange()), 'text/csv;charset=utf-8');
     toast('已导出工资表');
   },
-  confirmOrder(id) { state.orders.find((o) => o.id === id).status = 'confirmed'; save(); render(); toast('已确认'); },
+  confirmOrder(id) {
+    const o = state.orders.find((x) => x.id === id);
+    if (!o.bossId && !confirm('这张单还没选老板，确认后不会扣任何老板的余额。确定吗？\n要选老板的话，点「取消」，再点「改」。')) return;
+    o.status = 'confirmed'; save(); render(); toast('已确认'); },
   confirmAll() {
     const list = state.orders.filter((o) => o.status === 'pending');
-    if (!list.length || !confirm(`把待确认的 ${list.length} 张单，共 ${money(sumOrders(list).total)} 全部确认？确认后会算进余额、工资和汇总。`)) return;
+    const noBoss = list.filter((o) => !o.bossId).length;
+    if (!list.length || !confirm(`把待确认的 ${list.length} 张单，共 ${money(sumOrders(list).total)} 全部确认？确认后会算进余额、工资和汇总。${noBoss ? `\n注意：有 ${noBoss} 张还没选老板，不会扣任何老板的余额。` : ''}`)) return;
     list.forEach((o) => { o.status = 'confirmed'; });
     save(); render(); toast(`已确认 ${list.length} 张单`);
   },
@@ -1255,7 +1279,7 @@ const App = {
   repeatOrder(id) {
     const o = state.orders.find((x) => x.id === id);
     const items = o.items.filter((i) => service(i.serviceId)).map((i) => ({ serviceId: i.serviceId, qty: i.qty }));
-    ui.draft = { ...newDraft(), companionId: o.companionId, bossId: boss(o.bossId) ? o.bossId : '' };
+    ui.draft = { ...newDraft(), companionId: o.companionId, bossId: user.role === 'admin' && boss(o.bossId) ? o.bossId : '' };
     if (items.length) ui.draft.items = items;
     ui.tab = 'entry'; render(); window.scrollTo(0, 0);
     toast('已照着填好，核对后再保存');
