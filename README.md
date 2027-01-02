@@ -13,7 +13,7 @@
 
 | 管理层：账单 | 陪玩：我的单 | 老板：我的账 |
 | --- | --- | --- |
-| <img src="docs/orders-mobile.jpg" alt="管理层在手机上看账单" width="220"> | <img src="docs/companion-mobile.jpg" alt="陪玩看自己的单，老板显示为匿名" width="220"> | <img src="docs/customer-mobile.jpg" alt="老板看自己的余额和消费" width="220"> |
+| <img src="docs/orders-mobile.jpg" alt="管理层在手机上看账单" width="220"> | <img src="docs/companion-mobile.jpg" alt="陪玩看自己的单和收入" width="220"> | <img src="docs/customer-mobile.jpg" alt="老板看自己的余额和消费" width="220"> |
 
 ## 三种身份
 「老板」指点单的客人。
@@ -21,13 +21,13 @@
 | | 能做什么 | 看不到什么 |
 | --- | --- | --- |
 | **管理层** | 录单、审核、改单、记充值、结工资、看汇总，改价目表和活动 | — |
-| **陪玩** | 报单；看自己的每张单、报单时间和收入 | 老板是谁、单价、折扣、合计、余额，别的陪玩的单 |
+| **陪玩** | 报单；看自己的每张单、报单时间和收入，以及老板的名字和余额（匿名的除外） | 匿名老板的名字和余额，单价、折扣、合计，别的陪玩的单 |
 | **老板** | 看自己的余额、消费、充值记录和赠送权益 | 抽成、陪玩收入、修改记录、已删除的单，别的老板的账 |
 
 ## 怎么用
 1. **登录**后选一个身份，右上角可以随时切换。
-2. **陪玩报单**：选项目、填数量就能提交。日期和时间按提交的那一刻自动记。
-3. **管理层审核**：在「账单」里点「改」，选好是哪位老板，再点「保存并确认」。确认后才算进工资和汇总。
+2. **陪玩报单**：知道是哪位老板就直接选，不知道就选「匿名」，再选项目、填数量提交。日期和时间按提交的那一刻自动记。
+3. **管理层审核**：在「账单」里核对后点「确认」；匿名的单点「改」补上老板，再点「保存并确认」，陪玩那边仍然显示匿名。确认后才算进工资和汇总。
 4. **老板充值**：在「老板」页选预存档位，赠送余额、折扣和权益会一次加好；不按档位也可以只记金额。
 5. **发工资**：在「汇总」里选日期，可以导出工资表，再点「全部结清」。
 6. **对账**：在「老板」页点「复制对账单」，直接发给老板。
@@ -53,6 +53,7 @@
 - 账单和工资表都能导出成 Excel 能打开的表格（CSV）
 
 **老板和活动**
+- 老板可以设成「对陪玩匿名」，陪玩就看不到他的名字和余额
 - 充值、余额、赠送权益；余额低于设定的金额会提醒
 - 预存档位和点单折扣都能自己改；节日活动可以新建，填好起止日期，到期自动停
 
@@ -96,7 +97,7 @@ python3 -m http.server 8765
 ## English
 A bookkeeping web app for a gaming companion club. Companions report orders, admins review them, and the app works out prices, discounts, commission, payouts and prepaid customer balances.
 
-- **Three views.** Admins manage everything. Companions see only their own orders and pay, with customers shown as anonymous. Customers see their own balance and spending.
+- **Three views.** Admins manage everything. Companions see only their own orders and pay, plus the name and balance of customers who are not anonymous. Customers see their own balance and spending.
 - **Discounts follow each top-up.** The oldest balance is spent first at its own rate, and an order that spans two top-ups is split.
 - **Mistakes are recoverable.** Edits are logged for admins and deleted orders can be restored.
 - **No build step or dependencies.** Plain HTML, CSS and JavaScript, with browser-based tests in `tests.html`.

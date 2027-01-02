@@ -27,6 +27,8 @@ const bossName = (id) => (id ? (boss(id) || {}).name || '（已删）' : '未登
 // 已删除的单单独放，不算进余额、工资和汇总；以前的数据没有这一项，当作空的
 const deletedOrders = () => state.deletedOrders || [];
 const hasDeletedOrders = (key, id) => deletedOrders().some((o) => o[key] === id);
+// 陪玩看不看得到这张单的老板：报单时选了「匿名」，或者老板设了对陪玩匿名，就一直显示匿名，后台补了真名也一样
+const bossHidden = (o) => !o.bossId || !!o.anon || !!(boss(o.bossId) || {}).anon;
 const compName = (id) => (companion(id) || {}).name || '（已删）';
 
 // 没存进去（多半是浏览器空间满了）时要说清楚，并退回到上次存好的数据；
@@ -358,7 +360,7 @@ function viewLogin() {
 // ============ 录单 ============
 function newDraft() {
   const firstComp = user.role === 'companion' ? user.id : (state.companions.find((c) => c.active) || {}).id || '';
-  return { editingId: null, date: today(), companionId: firstComp, bossId: '', adjust: '', note: '', promoId: '',
+  return { editingId: null, date: today(), companionId: firstComp, bossId: '', adjust: '', note: '', promoId: '', anon: false,
     items: [{ serviceId: '', qty: 1 }] };
 }
 
@@ -394,7 +396,7 @@ function viewEntry() {
   return `
     <section class="card">
       <h2>${d.editingId ? '修改这张单' : '录一笔单'}</h2>
-      ${!isAdmin ? '<p class="hint">玩完请及时报单：日期和时间按提交的那一刻自动记，管理层审核后才算进账。是哪位老板由管理层来选，需要的话可以写在备注里。</p>' : ''}
+      ${!isAdmin ? '<p class="hint">玩完请及时报单：日期和时间按提交的那一刻自动记，管理层审核后才算进账。知道是哪位老板就直接选；不知道就选「匿名」，由管理层来补。</p>' : ''}
       ${d.snap && isAdmin ? '<p class="hint">这张单沿用当时的价格、折扣和抽成；换陪玩或老板会按新的人重算。<button class="link" onclick="App.repriceDraft()">按现在的价格重算</button></p>' : ''}
       <div class="grid2">
         ${isAdmin ? `<label>日期<input type="date" value="${esc(d.date)}" onchange="App.draft('date', this.value)"></label>` : ''}
@@ -403,7 +405,11 @@ function viewEntry() {
           <option value="">未登记老板</option>
           ${state.bosses.map((b) => `<option value="${b.id}" ${b.id === d.bossId ? 'selected' : ''}>${esc(b.name)}${discountOf(b) < 100 ? `（${discountText(discountOf(b))}）` : ''}</option>`).join('')}
         </select></label>
-        ${promoSelect(d)}` : ''}
+        ${promoSelect(d)}
+        <label class="check"><input type="checkbox" ${d.anon ? 'checked' : ''} onchange="App.draft('anon', this.checked, true)">对陪玩匿名（陪玩看不到是哪位老板）</label>` : `<label>老板<select onchange="App.pickBoss(this.value)">
+          <option value="">匿名（不知道是谁）</option>
+          ${state.bosses.filter((b) => !b.anon).map((b) => `<option value="${b.id}" ${!bossHidden(d) && b.id === d.bossId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
+        </select>${bossHidden(d) ? '' : `<span class="hint">${bossLeftText(d.bossId)}</span>`}</label>`}
       </div>
 
       <h3>项目</h3>
@@ -436,6 +442,12 @@ function viewEntry() {
         ${d.editingId ? '<button class="btn ghost" onclick="App.cancelEdit()">取消修改</button>' : ''}
       </div>
     </section>`;
+}
+
+// 给陪玩看的余额：和老板自己看到的一样，刚报的单也算进去
+function bossLeftText(id) {
+  const bal = bossBalance(id, true);
+  return bal.rech ? `老板余额 ${money(bal.balance)}` : '这位老板没有充值，没有余额';
 }
 
 function promoSelect(d) {
@@ -496,6 +508,7 @@ function orderChanges(a, b) {
     ['日期', a.date, b.date],
     ['陪玩', compName(a.companionId), compName(b.companionId)],
     ['老板', bossName(a.bossId), bossName(b.bossId)],
+    ['对陪玩', a.anon ? '匿名' : '显示老板', b.anon ? '匿名' : '显示老板'],
     ['项目', itemsText(a), itemsText(b)],
     ['调整金额', money(a.adjust), money(b.adjust)],
     ['折扣', discountLabel(a), discountLabel(b)],
@@ -523,13 +536,13 @@ function historyHtml(o) {
 }
 
 // ============ 订单列表（共用） ============
-// 陪玩看到的单：每玩一单单独一条，写报单时间、玩了什么、多少，自己拿多少钱；老板一律写「匿名」。
-// 老板是谁、单价、折扣、合计都不能出现在这里。管理层录的单，备注里可能写了老板，也不显示
+// 陪玩看到的单：每玩一单单独一条，写报单时间、玩了什么、多少，自己拿多少钱；匿名的单不能出现老板名字。
+// 单价、折扣、合计都不能出现在这里。管理层录的单，备注里可能写了老板，也不显示
 function myOrderCard(o) {
   const pending = o.status === 'pending';
   return `<div class="order">
     <div class="order-head"><span>${esc(o.date)}</span>${pending ? '<span class="badge pending">待确认</span>' : '<span class="badge ok">已确认</span>'}${o.settledAt ? `<span class="badge">工资已结 ${esc(o.settledAt)}</span>` : ''}<b>${money(o.companionIncome)}</b></div>
-    <div>${o.items.map((i) => `${esc(i.name)} ${i.qty}${esc(i.unit)}`).join('；')} · 老板：匿名</div>
+    <div>${o.items.map((i) => `${esc(i.name)} ${i.qty}${esc(i.unit)}`).join('；')} · 老板：${bossHidden(o) ? '匿名' : esc(bossName(o.bossId))}</div>
     <div class="muted small">${reportedAt(o)}</div>
     ${o.note && o.createdBy === 'companion' ? `<div class="muted small">备注：${esc(o.note)}</div>` : ''}
     <div class="row">${pending ? `<button class="btn sm ghost" onclick="App.editOrder('${o.id}')">改</button>
@@ -935,6 +948,7 @@ function viewBosses() {
           <label>以后充值的折扣（95 = 95折，空着 = 不打折）<input type="number" min="1" max="100" step="0.5" value="${b.discount ?? ''}" placeholder="100" onchange="App.bossSet('${b.id}','discount',this.value)"></label>
           <div class="balance ${bal.balance < 0 ? 'neg' : ''}"><small>余额</small><b>${money(bal.balance)}</b><small>充值 ${rechText(bal)} · 消费 ${money(bal.spent)}</small>${shown.spent !== bal.spent ? `<small>待确认 ${money(shown.spent - bal.spent)}，老板看到的余额是 ${money(shown.balance)}</small>` : ''}${mixedLots(b.id)}</div>
         </div>
+        <label class="check"><input type="checkbox" ${b.anon ? 'checked' : ''} onchange="App.bossSet('${b.id}','anon',this.checked)">对陪玩匿名（陪玩看不到他的名字和余额）</label>
         <h3>充值</h3>
         ${planSelect(b.id)}
         <div class="grid4">
@@ -1197,6 +1211,13 @@ const App = {
 
   // 录单
   draft(k, v, quiet) { ui.draft[k] = v; if (quiet) return; render(); },
+  // 陪玩选老板。改单时如果后台已经补了真名，选回「匿名」就保留后台补的，不会冲掉
+  pickBoss(v) {
+    const d = ui.draft, o = d.editingId && state.orders.find((x) => x.id === d.editingId);
+    d.anon = !v;
+    d.bossId = v || (o && bossHidden(o) ? o.bossId : '');
+    render();
+  },
   draftQuiet(k, v) { ui.draft[k] = v; refreshTotals(); },
   item(i, k, v) { ui.draft.items[i][k] = v; render(); },
   itemQty(i, v) { ui.draft.items[i].qty = v; refreshTotals(); },
@@ -1214,7 +1235,8 @@ const App = {
     const o = computeOrder({ ...d, items });
     if (o.items.some((i) => i.unitPrice === null)) return alert('有项目还没定价，请先到「价目表」或陪玩「专属价」里填上');
     if (!looksRight(d, o)) return;
-    const base = { date: d.date || today(), companionId: d.companionId, bossId: d.bossId, note: d.note, ...o };
+    const base = { date: d.date || today(), companionId: d.companionId, bossId: d.bossId, note: d.note,
+      anon: !!d.anon || (user.role === 'companion' && !d.bossId), ...o };
     if (d.editingId) {
       const old = state.orders.find((x) => x.id === d.editingId);
       const changes = orderChanges(old, base);
@@ -1295,6 +1317,7 @@ const App = {
     const o = state.orders.find((x) => x.id === id);
     ui.draft = { editingId: id, date: o.date, companionId: o.companionId, bossId: o.bossId || '', adjust: o.adjust || '', note: o.note || '',
       promoId: o.promo ? o.promo.id : '',
+      anon: o.anon ?? (o.createdBy === 'companion' && !o.bossId), // 以前陪玩报的单没选老板，补上真名后也保持匿名
       items: o.items.map((i) => ({ serviceId: i.serviceId, qty: i.qty })),
       snap: { companionId: o.companionId, bossId: o.bossId || '', ownDiscount: o.ownDiscount ?? o.discount ?? 100, lots: o.lots || [], promo: o.promo || null, commissionRate: o.commissionRate,
         items: o.items.map((i) => ({ ...i })) } };
@@ -1304,7 +1327,7 @@ const App = {
   repeatOrder(id) {
     const o = state.orders.find((x) => x.id === id);
     const items = o.items.filter((i) => service(i.serviceId)).map((i) => ({ serviceId: i.serviceId, qty: i.qty }));
-    ui.draft = { ...newDraft(), companionId: o.companionId, bossId: user.role === 'admin' && boss(o.bossId) ? o.bossId : '' };
+    ui.draft = { ...newDraft(), companionId: o.companionId, bossId: boss(o.bossId) && (user.role === 'admin' || !bossHidden(o)) ? o.bossId : '', anon: user.role === 'admin' && !!o.anon };
     if (items.length) ui.draft.items = items;
     ui.tab = 'entry'; render(); window.scrollTo(0, 0);
     toast('已照着填好，核对后再保存');
